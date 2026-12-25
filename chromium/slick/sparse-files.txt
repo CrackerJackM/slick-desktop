@@ -39,3 +39,7 @@ chrome/browser/global_keyboard_shortcuts_mac.mm
 chrome/browser/ui/toolbar/app_menu_model.cc
 chrome/browser/browser_resources.grd
 chrome/app/generated_resources.grd
+chrome/browser/resources/new_tab_page/app.css
+chrome/browser/resources/new_tab_page/app.ts
+chrome/browser/resources/new_tab_page/BUILD.gn
+chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc

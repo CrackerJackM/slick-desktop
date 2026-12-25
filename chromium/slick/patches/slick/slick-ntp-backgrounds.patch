@@ -1,0 +1,204 @@
+diff --git a/chrome/app/settings_strings.grdp b/chrome/app/settings_strings.grdp
+index 7d6d4d0..2995c0f 100644
+--- a/chrome/app/settings_strings.grdp
++++ b/chrome/app/settings_strings.grdp
+@@ -348,6 +348,24 @@
+     <message name="IDS_SETTINGS_SHOW_ZOOM_INDICATOR" desc="Label for the checkbox which shows the current page zoom percentage in the address bar.">
+       Show the zoom indicator in the address bar
+     </message>
++    <message name="IDS_SETTINGS_SLICK_NTP_BACKGROUND" desc="Label for the dropdown that picks a built-in new tab page background.">
++      New tab page background (dark mode)
++    </message>
++    <message name="IDS_SETTINGS_SLICK_NTP_BACKGROUND_NONE" desc="Option in the new tab page background dropdown: no background.">
++      None
++    </message>
++    <message name="IDS_SETTINGS_SLICK_NTP_BACKGROUND_CARBON" desc="Option in the new tab page background dropdown: carbon fibre.">
++      Carbon
++    </message>
++    <message name="IDS_SETTINGS_SLICK_NTP_BACKGROUND_HORIZON" desc="Option in the new tab page background dropdown: night road horizon.">
++      Horizon
++    </message>
++    <message name="IDS_SETTINGS_SLICK_NTP_BACKGROUND_LIGHT_STREAK" desc="Option in the new tab page background dropdown: red light streak.">
++      Light streak
++    </message>
++    <message name="IDS_SETTINGS_SLICK_NTP_BACKGROUND_RUBBER" desc="Option in the new tab page background dropdown: tyre rubber.">
++      Rubber
++    </message>
+     <message name="IDS_SETTINGS_SLICK_FORCE_DARK_PAGES" desc="Label for the toggle that renders every website with a dark theme.">
+       Force dark pages
+     </message>
+diff --git a/chrome/browser/extensions/api/settings_private/prefs_util.cc b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+index 59faa6b..34ff70e 100644
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -334,6 +334,9 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)[::prefs::kHeliumRoundedFrame] =
+       settings_api::PrefType::kBoolean;
++  // Slick: new tab page background on the Appearance page.
++  (*s_allowlist)[::prefs::kSlickNtpBackground] =
++      settings_api::PrefType::kNumber;
+   // Slick: memory limit on the Performance page.
+   (*s_allowlist)[slick::kMemoryLimitMbPref] = settings_api::PrefType::kNumber;
+   // Slick: "Force dark pages" toggle on the Appearance page.
+diff --git a/chrome/browser/resources/new_tab_page/BUILD.gn b/chrome/browser/resources/new_tab_page/BUILD.gn
+index 52bb565..cce1f53 100644
+--- a/chrome/browser/resources/new_tab_page/BUILD.gn
++++ b/chrome/browser/resources/new_tab_page/BUILD.gn
+@@ -18,6 +18,10 @@ build_webui("build") {
+   static_files = [
+     "new_tab_page.html",
+     "shared_vars.css",
++    "slick_background_1.jpg",
++    "slick_background_2.jpg",
++    "slick_background_3.jpg",
++    "slick_background_4.jpg",
+   ]
+ 
+   extra_grdp_deps = [
+diff --git a/chrome/browser/resources/new_tab_page/app.css b/chrome/browser/resources/new_tab_page/app.css
+index be479cd..9f7f879 100644
+--- a/chrome/browser/resources/new_tab_page/app.css
++++ b/chrome/browser/resources/new_tab_page/app.css
+@@ -574,6 +574,14 @@ ntp-lens-upload-dialog {
+   z-index: -2;
+ }
+ 
++/* Slick: built-in background. A background the user uploads is drawn in the
++ * slot above and covers it. */
++@media (prefers-color-scheme: dark) {
++  #backgroundImageContainer {
++    background: var(--slick-ntp-background, none) center / cover no-repeat;
++  }
++}
++
+ #backgroundImageContainer[data-position-x='left'] {
+   justify-content: left;
+ }
+diff --git a/chrome/browser/resources/new_tab_page/app.ts b/chrome/browser/resources/new_tab_page/app.ts
+index c2cf0b0..b609070 100644
+--- a/chrome/browser/resources/new_tab_page/app.ts
++++ b/chrome/browser/resources/new_tab_page/app.ts
+@@ -535,6 +535,13 @@ export class AppElement extends AppElementBase {
+ 
+   override connectedCallback() {
+     super.connectedCallback();
++    // Slick: built-in background picked in Settings > Appearance.
++    const slickBackground = loadTimeData.getInteger('slickBackground');
++    if (slickBackground > 0) {
++      this.style.setProperty(
++          '--slick-ntp-background',
++          `url(chrome://new-tab-page/slick_background_${slickBackground}.jpg)`);
++    }
+     if (!this.enableThreadsRail_) {
+       realboxCanShowSecondarySideMediaQueryList.addEventListener(
+           'change', this.onRealboxCanShowSecondarySideChanged_);
+diff --git a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+index 8b15a96..acf030c 100644
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+@@ -75,6 +75,16 @@ export function getHtml(this: SettingsAppearancePageElement) {
+         label="$i18n{nativeFrameMaterials}"
+         sub-label="$i18n{nativeFrameMaterialsDescription}">
+     </settings-toggle-button>
++    <div class="cr-row">
++      <div class="flex cr-padded-text" aria-hidden="true">
++        $i18n{slickNtpBackground}
++      </div>
++      <settings-dropdown-menu id="slickNtpBackground"
++          label="$i18n{slickNtpBackground}"
++          pref-key="slick.ntp_background"
++          .menuOptions="${this.slickNtpBackgroundOptions_}">
++      </settings-dropdown-menu>
++    </div>
+     <settings-toggle-button class="hr" id="slickForceDarkPages"
+         pref-key="webkit.webprefs.force_dark_mode_enabled"
+         label="$i18n{slickForceDarkPages}"
+diff --git a/chrome/browser/resources/settings/appearance_page/appearance_page.ts b/chrome/browser/resources/settings/appearance_page/appearance_page.ts
+index 05f801a..228471f 100644
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page.ts
+@@ -182,6 +182,7 @@ export class SettingsAppearancePageElement extends
+       showCtrlTabMru_: {type: Boolean},
+       tabStripUnificationEnabled_: {type: Boolean},
+       sidePanelAlignmentOptions_: {type: Array},
++      slickNtpBackgroundOptions_: {type: Array},
+       configurableSidePanels_: {type: Array},
+     };
+   }
+@@ -277,6 +278,15 @@ export class SettingsAppearancePageElement extends
+     {value: 2, name: loadTimeData.getString('bookmarksBarAlwaysHide')},
+   ];
+ 
++  // Slick: values match the slick.ntp_background pref.
++  protected accessor slickNtpBackgroundOptions_: DropdownMenuOptionList = [
++    {value: 0, name: loadTimeData.getString('slickNtpBackgroundNone')},
++    {value: 1, name: loadTimeData.getString('slickNtpBackgroundCarbon')},
++    {value: 2, name: loadTimeData.getString('slickNtpBackgroundHorizon')},
++    {value: 3, name: loadTimeData.getString('slickNtpBackgroundLightStreak')},
++    {value: 4, name: loadTimeData.getString('slickNtpBackgroundRubber')},
++  ];
++
+   protected accessor sidePanelAlignmentOptions_: DropdownMenuOptionList = [
+     {value: 'false', name: loadTimeData.getString('uiFeatureAlignLeft')},
+     {value: 'true', name: loadTimeData.getString('uiFeatureAlignRight')},
+diff --git a/chrome/browser/ui/browser_ui_prefs.cc b/chrome/browser/ui/browser_ui_prefs.cc
+index e88e7aa..f3dc5cc 100644
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -139,6 +139,7 @@ void RegisterBrowserUserPrefs(user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterBooleanPref(prefs::kShowZoomIndicator, true);
+ 
+   registry->RegisterBooleanPref(prefs::kHeliumRoundedFrame, true);
++  registry->RegisterIntegerPref(prefs::kSlickNtpBackground, 2);
+ 
+   registry->RegisterBooleanPref(prefs::kHeliumNativeFrameMaterials, false);
+ 
+diff --git a/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc b/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
+index d18403d..980bfd9 100644
+--- a/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
++++ b/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
+@@ -101,6 +101,10 @@ content::WebUIDataSource* CreateAndAddNewTabPageUiHtmlSource(
+ 
+   source->AddResourcePaths(kNewTabSharedResources);
+ 
++  // Slick: built-in background picked in Settings > Appearance.
++  source->AddInteger("slickBackground", profile->GetPrefs()->GetInteger(
++                                            prefs::kSlickNtpBackground));
++
+   // Allow embedding of iframes for the doodle and
+   // chrome-untrusted://new-tab-page for other external content and resources.
+   // NOTE: Use caution when overriding content security policies as that cean
+diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+index 1ebc53e..7b6ab51 100644
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -601,6 +601,13 @@ void AddAppearanceStrings(content::WebUIDataSource* html_source,
+       {"openNewTabNextToActive", IDS_SETTINGS_NEW_TAB_NEXT_TO_ACTIVE_BUTTON},
+       {"cycleTabsInMRUOrder", IDS_SETTINGS_CYCLE_TABS_IN_MRU_ORDER},
+       {"roundedFrame", IDS_SETTINGS_ROUNDED_FRAME},
++      {"slickNtpBackground", IDS_SETTINGS_SLICK_NTP_BACKGROUND},
++      {"slickNtpBackgroundNone", IDS_SETTINGS_SLICK_NTP_BACKGROUND_NONE},
++      {"slickNtpBackgroundCarbon", IDS_SETTINGS_SLICK_NTP_BACKGROUND_CARBON},
++      {"slickNtpBackgroundHorizon", IDS_SETTINGS_SLICK_NTP_BACKGROUND_HORIZON},
++      {"slickNtpBackgroundLightStreak",
++       IDS_SETTINGS_SLICK_NTP_BACKGROUND_LIGHT_STREAK},
++      {"slickNtpBackgroundRubber", IDS_SETTINGS_SLICK_NTP_BACKGROUND_RUBBER},
+       {"slickForceDarkPages", IDS_SETTINGS_SLICK_FORCE_DARK_PAGES},
+       {"slickForceDarkPagesDescription",
+        IDS_SETTINGS_SLICK_FORCE_DARK_PAGES_DESCRIPTION},
+diff --git a/chrome/common/pref_names.h b/chrome/common/pref_names.h
+index 8dff838..8f62f8e 100644
+--- a/chrome/common/pref_names.h
++++ b/chrome/common/pref_names.h
+@@ -515,6 +515,10 @@ inline constexpr char kShowZoomIndicator[] =
+ // frame.
+ inline constexpr char kHeliumRoundedFrame[] = "helium.browser.rounded_frame";
+ 
++// Slick: built-in new tab page background shown in dark mode.
++// 0 none, 1 carbon, 2 horizon, 3 light streak, 4 rubber.
++inline constexpr char kSlickNtpBackground[] = "slick.ntp_background";
++
+ // A boolean pref set to true if browser frame surfaces should use native system
+ // materials instead of opaque fills.
+ inline constexpr char kHeliumNativeFrameMaterials[] =

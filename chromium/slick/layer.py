@@ -165,6 +165,7 @@ def layer_helium(helium):
         'no_downloads.png': ['chrome/browser/resources/downloads/images/slick_no_downloads.png'],
         'error_cone_100.png': ['components/resources/default_100_percent/neterror/error_network_generic.png'],
         'error_cone_200.png': ['components/resources/default_200_percent/neterror/error_network_generic.png'],
+        **{f'background_{n}.jpg': [f'chrome/browser/resources/new_tab_page/slick_background_{n}.jpg'] for n in (1, 2, 3, 4)},
     }
     art_dir = helium / 'resources' / 'slick_art'
     art_dir.mkdir(exist_ok=True)

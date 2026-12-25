@@ -61,3 +61,20 @@ for (inName, outName, size) in jobs {
   CGImageDestinationFinalize(dest)
   print("\(outName): \(size)px from \(bw)x\(bh) painted area")
 }
+
+// New tab page backgrounds: re-encoded as plain JPEG, same pixels, no metadata.
+let backgrounds = ["carbon", "horizon", "light-streak", "rubber"]
+for (i, name) in backgrounds.enumerated() {
+  let img = load(inDir.appendingPathComponent("background-\(name)-wide.jpeg"))
+  let ctx = CGContext(data: nil, width: img.width, height: img.height, bitsPerComponent: 8,
+                      bytesPerRow: img.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+  ctx.draw(img, in: CGRect(x: 0, y: 0, width: img.width, height: img.height))
+  let outName = "background_\(i + 1).jpg"
+  let dest = CGImageDestinationCreateWithURL(outDir.appendingPathComponent(outName) as CFURL,
+                                             UTType.jpeg.identifier as CFString, 1, nil)!
+  CGImageDestinationAddImage(dest, ctx.makeImage()!,
+                             [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary)
+  CGImageDestinationFinalize(dest)
+  print("\(outName): \(img.width)x\(img.height) from \(name)")
+}
