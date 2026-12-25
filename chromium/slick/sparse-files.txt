@@ -33,3 +33,9 @@ chrome/browser/resources/new_tab_page_incognito_guest/incognito_tab.html
 chrome/browser/resources/new_tab_page_incognito_guest/incognito_tab.css
 chrome/browser/resources/downloads/manager.css
 chrome/browser/resources/downloads/BUILD.gn
+chrome/browser/ui/browser_command_controller.cc
+chrome/browser/ui/accelerator_table.cc
+chrome/browser/global_keyboard_shortcuts_mac.mm
+chrome/browser/ui/toolbar/app_menu_model.cc
+chrome/browser/browser_resources.grd
+chrome/app/generated_resources.grd

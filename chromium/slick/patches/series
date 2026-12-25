@@ -6,3 +6,4 @@ slick/slick-no-onboarding.patch
 slick/slick-force-dark-pages.patch
 slick/slick-memory-limiter.patch
 slick/slick-art.patch
+slick/slick-reader-view.patch

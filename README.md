@@ -73,3 +73,10 @@ python3 chromium/slick/devutils/sparse.py check
 ## Cloud builds
 
 The **Build Slick for Mac** and **Build Slick for Windows** workflows under the Actions tab build on GitHub's machines. Each fetches the pinned Helium commit, applies the layer, and compiles in six-hour slices that hand over to each other, using Helium's own build scripts. Start one by hand; the disk image or installer appears under that run's Artifacts. Builds are not signed yet, so macOS and Windows will warn the first time they are opened.
+
+## Third-party code
+
+`chromium/slick/patches/slick/slick-reader-view.patch` adds Mozilla's
+[Readability.js](https://github.com/mozilla/readability) 0.6.0 unchanged
+(Copyright 2010 Arc90 Inc, Apache License 2.0). It finds the article on a page
+for the reader view.
