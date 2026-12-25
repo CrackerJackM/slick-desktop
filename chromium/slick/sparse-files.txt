@@ -15,3 +15,17 @@ chrome/browser/ui/views/toolbar/toolbar_button.cc
 chrome/browser/ui/views/toolbar/toolbar_ink_drop_util.cc
 chrome/browser/ui/views/chrome_layout_provider.cc
 chrome/browser/ui/browser_ui_prefs.cc
+chrome/browser/chrome_content_browser_client.cc
+chrome/browser/ui/prefs/prefs_tab_helper.cc
+chrome/common/pref_names.h
+chrome/browser/ui/browser_ui_prefs.cc
+chrome/browser/extensions/api/settings_private/prefs_util.cc
+chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+chrome/browser/resources/settings/appearance_page/appearance_page.ts
+chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+chrome/app/settings_strings.grdp
+chrome/browser/BUILD.gn
+chrome/browser/prefs/browser_prefs.cc
+chrome/browser/chrome_browser_main.cc
+chrome/browser/resources/settings/performance_page/memory_page.html.ts
+chrome/browser/resources/settings/performance_page/memory_page.ts

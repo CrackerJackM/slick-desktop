@@ -3,3 +3,5 @@ slick/slick-color-scheme.patch
 slick/slick-dark-default.patch
 slick/slick-rounded-ui.patch
 slick/slick-no-onboarding.patch
+slick/slick-force-dark-pages.patch
+slick/slick-memory-limiter.patch

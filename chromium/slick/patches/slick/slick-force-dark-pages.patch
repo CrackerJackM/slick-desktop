@@ -1,0 +1,61 @@
+diff --git a/chrome/app/settings_strings.grdp b/chrome/app/settings_strings.grdp
+index 131cf29..67bb662 100644
+--- a/chrome/app/settings_strings.grdp
++++ b/chrome/app/settings_strings.grdp
+@@ -348,6 +348,12 @@
+     <message name="IDS_SETTINGS_SHOW_ZOOM_INDICATOR" desc="Label for the checkbox which shows the current page zoom percentage in the address bar.">
+       Show the zoom indicator in the address bar
+     </message>
++    <message name="IDS_SETTINGS_SLICK_FORCE_DARK_PAGES" desc="Label for the toggle that renders every website with a dark theme.">
++      Force dark pages
++    </message>
++    <message name="IDS_SETTINGS_SLICK_FORCE_DARK_PAGES_DESCRIPTION" desc="Description for the toggle that renders every website with a dark theme.">
++      Darken websites that have no dark mode of their own
++    </message>
+     <message name="IDS_SETTINGS_ROUNDED_FRAME" desc="Label for the toggle which enables or disables a rounded frame around web contents.">
+       Show a rounded frame around web contents
+     </message>
+diff --git a/chrome/browser/extensions/api/settings_private/prefs_util.cc b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+index 060bd7e..5d159c3 100644
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -333,6 +333,9 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)[::prefs::kHeliumRoundedFrame] =
+       settings_api::PrefType::kBoolean;
++  // Slick: "Force dark pages" toggle on the Appearance page.
++  (*s_allowlist)[::prefs::kWebKitForceDarkModeEnabled] =
++      settings_api::PrefType::kBoolean;
+ 
+   (*s_allowlist)[::prefs::kShowHomeButton] = settings_api::PrefType::kBoolean;
+   (*s_allowlist)[contextual_search::kDriveConsentState] =
+diff --git a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+index f754d34..8b15a96 100644
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+@@ -75,6 +75,11 @@ export function getHtml(this: SettingsAppearancePageElement) {
+         label="$i18n{nativeFrameMaterials}"
+         sub-label="$i18n{nativeFrameMaterialsDescription}">
+     </settings-toggle-button>
++    <settings-toggle-button class="hr" id="slickForceDarkPages"
++        pref-key="webkit.webprefs.force_dark_mode_enabled"
++        label="$i18n{slickForceDarkPages}"
++        sub-label="$i18n{slickForceDarkPagesDescription}">
++    </settings-toggle-button>
+     <settings-toggle-button class="hr" elide-label
+         ?hidden="${!this.pageVisibility_.homeButton}"
+         pref-key="browser.show_home_button" label="$i18n{showHomeButton}"
+diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+index 71c9060..4800723 100644
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -601,6 +601,9 @@ void AddAppearanceStrings(content::WebUIDataSource* html_source,
+       {"openNewTabNextToActive", IDS_SETTINGS_NEW_TAB_NEXT_TO_ACTIVE_BUTTON},
+       {"cycleTabsInMRUOrder", IDS_SETTINGS_CYCLE_TABS_IN_MRU_ORDER},
+       {"roundedFrame", IDS_SETTINGS_ROUNDED_FRAME},
++      {"slickForceDarkPages", IDS_SETTINGS_SLICK_FORCE_DARK_PAGES},
++      {"slickForceDarkPagesDescription",
++       IDS_SETTINGS_SLICK_FORCE_DARK_PAGES_DESCRIPTION},
+       {"nativeFrameMaterials", IDS_SETTINGS_NATIVE_FRAME_MATERIALS},
+       {"nativeFrameMaterialsDescription",
+        IDS_SETTINGS_NATIVE_FRAME_MATERIALS_DESCRIPTION},

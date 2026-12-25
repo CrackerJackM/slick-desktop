@@ -1,0 +1,366 @@
+diff --git a/chrome/app/settings_strings.grdp b/chrome/app/settings_strings.grdp
+index 67bb662..7d6d4d0 100644
+--- a/chrome/app/settings_strings.grdp
++++ b/chrome/app/settings_strings.grdp
+@@ -1254,6 +1254,15 @@
+     <message name="IDS_SETTINGS_PERFORMANCE_SPEED_PAGE_TITLE" desc="Title of the speed section in the performance settings page.">
+       Speed
+     </message>
++    <message name="IDS_SETTINGS_SLICK_MEMORY_LIMIT_LABEL" desc="Label for the dropdown that sets a memory limit for the whole browser.">
++      Memory limit
++    </message>
++    <message name="IDS_SETTINGS_SLICK_MEMORY_LIMIT_DESCRIPTION" desc="Description for the dropdown that sets a memory limit for the whole browser.">
++      When the browser goes over this, background tabs are put to sleep one at a time. They reload when you click them. The tab you are using is never touched.
++    </message>
++    <message name="IDS_SETTINGS_SLICK_MEMORY_LIMIT_OFF" desc="Dropdown option that turns the browser memory limit off.">
++      Off
++    </message>
+     <message name="IDS_SETTINGS_PERFORMANCE_MEMORY_SAVER_MODE_SETTING" desc="Memory saver mode setting label. This mode allows the browser to save memory from background tabs">
+       Memory Saver
+     </message>
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index 0fe8cc5..359f335 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1050,6 +1050,8 @@ source_set("core") {
+     "helium_noise/helium_noise_settings.h",
+     "icon_manager.cc",
+     "intranet_redirect_detector.cc",
++    "slick/slick_memory_limiter.cc",
++    "slick/slick_memory_limiter.h",
+     "memory_details.cc",
+     "net_benchmarking.cc",
+     "platform_util_internal.cc",
+@@ -1225,6 +1227,7 @@ source_set("core") {
+     "//chrome/browser/reader_mode",
+     "//chrome/browser/renderer_host",
+     "//chrome/browser/resource_coordinator",
++    "//services/resource_coordinator/public/cpp/memory_instrumentation",
+     "//chrome/browser/safe_browsing",
+     "//chrome/browser/safe_browsing:advanced_protection",
+     "//chrome/browser/search",
+diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
+index 2460d5d..78913f7 100644
+--- a/chrome/browser/chrome_browser_main.cc
++++ b/chrome/browser/chrome_browser_main.cc
+@@ -71,6 +71,7 @@
+ #include "chrome/browser/segmentation_platform/chrome_browser_main_extra_parts_segmentation_platform.h"
+ #include "chrome/browser/sessions/chrome_serialized_navigation_driver.h"
+ #include "chrome/browser/shell_integration.h"
++#include "chrome/browser/slick/slick_memory_limiter.h"
+ #include "chrome/browser/startup_data.h"
+ #include "chrome/browser/translate/chrome_translate_client.h"
+ #include "chrome/browser/translate/translate_service.h"
+@@ -1744,6 +1745,9 @@ void ChromeBrowserMainParts::PreBrowserStart() {
+   // other services to start up before we start adjusting the oom priority.
+   g_browser_process->GetTabManager()->Start();
+ 
++  // Slick: optional memory limit from Settings > Performance.
++  slick::MemoryLimiter::GetInstance()->Start();
++
+   if (webui::ShouldUseTopChromeWebUIProfile()) {
+     webui::CreateTopChromeWebUIProfile();
+   }
+diff --git a/chrome/browser/extensions/api/settings_private/prefs_util.cc b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+index 5d159c3..59faa6b 100644
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -35,6 +35,7 @@
+ #include "chrome/browser/ui/omnibox/omnibox_everywhere/omnibox_everywhere_prefs.h"
+ #include "chrome/browser/ui/safety_hub/safety_hub_prefs.h"
+ #include "chrome/browser/ui/tabs/tab_strip_prefs.h"
++#include "chrome/browser/slick/slick_memory_limiter.h"
+ #include "chrome/browser/ui/toolbar/toolbar_pref_names.h"
+ #include "chrome/common/extensions/api/settings_private.h"
+ #include "chrome/common/pref_names.h"
+@@ -333,6 +334,8 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)[::prefs::kHeliumRoundedFrame] =
+       settings_api::PrefType::kBoolean;
++  // Slick: memory limit on the Performance page.
++  (*s_allowlist)[slick::kMemoryLimitMbPref] = settings_api::PrefType::kNumber;
+   // Slick: "Force dark pages" toggle on the Appearance page.
+   (*s_allowlist)[::prefs::kWebKitForceDarkModeEnabled] =
+       settings_api::PrefType::kBoolean;
+diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
+index 487dcab..2812134 100644
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -86,6 +86,7 @@
+ #include "chrome/browser/serial/serial_policy_allowed_ports.h"
+ #include "chrome/browser/sharing_hub/sharing_hub_features.h"
+ #include "chrome/browser/signin/chrome_signin_client.h"
++#include "chrome/browser/slick/slick_memory_limiter.h"
+ #include "chrome/browser/signin/signin_promo_util.h"
+ #include "chrome/browser/ssl/ssl_config_service_manager.h"
+ #include "chrome/browser/themes/theme_service.h"
+@@ -1799,6 +1800,9 @@ void RegisterLocalState(PrefRegistrySimple* registry) {
+       prefs::kHeliumCrashReportingMode,
+       static_cast<int>(helium::CrashReportingMode::kAsk));
+   ChromeContentBrowserClient::RegisterLocalStatePrefs(registry);
++#if !BUILDFLAG(IS_ANDROID)
++  slick::MemoryLimiter::RegisterLocalStatePrefs(registry);
++#endif
+ #if BUILDFLAG(CHROME_FOR_TESTING)
+   chrome_for_testing::RegisterPrefs(registry);
+ #endif
+diff --git a/chrome/browser/resources/settings/performance_page/memory_page.html.ts b/chrome/browser/resources/settings/performance_page/memory_page.html.ts
+index 7b5b476..ded9bf4 100644
+--- a/chrome/browser/resources/settings/performance_page/memory_page.html.ts
++++ b/chrome/browser/resources/settings/performance_page/memory_page.html.ts
+@@ -55,5 +55,16 @@ export function getHtml(this: SettingsMemoryPageElement) {
+       </settings-radio-group>
+     </div>
+   </cr-collapse>
++  <div class="cr-row">
++    <div class="flex cr-padded-text">
++      <div aria-hidden="true">$i18n{slickMemoryLimitLabel}</div>
++      <div class="cr-secondary-text">$i18n{slickMemoryLimitDescription}</div>
++    </div>
++    <settings-dropdown-menu id="slickMemoryLimit"
++        label="$i18n{slickMemoryLimitLabel}"
++        pref-key="slick.memory_limit_mb"
++        .menuOptions="${this.slickMemoryLimitOptions_}">
++    </settings-dropdown-menu>
++  </div>
+ </settings-section><!--_html_template_end_-->`;
+ }
+diff --git a/chrome/browser/resources/settings/performance_page/memory_page.ts b/chrome/browser/resources/settings/performance_page/memory_page.ts
+index a86ae1b..c09698d 100644
+--- a/chrome/browser/resources/settings/performance_page/memory_page.ts
++++ b/chrome/browser/resources/settings/performance_page/memory_page.ts
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ import '../controls/controlled_radio_button.js';
++import '../controls/settings_dropdown_menu.js';
+ import '../controls/settings_radio_group.js';
+ import '../controls/settings_toggle_button.js';
+ import 'chrome://resources/cr_elements/cr_collapse/cr_collapse.js';
+@@ -13,6 +14,7 @@ import {PrefServiceObserverMixinLit} from '/shared/settings/prefs2/pref_service_
+ import {OpenWindowProxyImpl} from 'chrome://resources/js/open_window_proxy.js';
+ import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+ 
++import type {DropdownMenuOptionList} from '../controls/settings_dropdown_menu.js';
+ import type {SettingsToggleButtonElement} from '../controls/settings_toggle_button.js';
+ import {loadTimeData} from '../i18n_setup.js';
+ 
+@@ -54,9 +56,22 @@ export class SettingsMemoryPageElement extends SettingsMemoryPageElementBase {
+       numericUncheckedValues_: {type: Array},
+       numericCheckedValue_: {type: Number},
+       memorySaverStatePref_: {type: Object},
++      slickMemoryLimitOptions_: {type: Array},
+     };
+   }
+ 
++  // Slick: values are megabytes for the slick.memory_limit_mb pref. 0 is off.
++  protected accessor slickMemoryLimitOptions_: DropdownMenuOptionList = [
++    {value: 0, name: loadTimeData.getString('slickMemoryLimitOff')},
++    {value: 2048, name: '2 GB'},
++    {value: 3072, name: '3 GB'},
++    {value: 4096, name: '4 GB'},
++    {value: 6144, name: '6 GB'},
++    {value: 8192, name: '8 GB'},
++    {value: 12288, name: '12 GB'},
++    {value: 16384, name: '16 GB'},
++  ];
++
+   protected accessor numericUncheckedValues_: MemorySaverModeState[] =
+       [MemorySaverModeState.DISABLED];
+   protected accessor numericCheckedValue_: MemorySaverModeState =
+diff --git a/chrome/browser/slick/slick_memory_limiter.cc b/chrome/browser/slick/slick_memory_limiter.cc
+new file mode 100644
+index 0000000..4a92c34
+--- /dev/null
++++ b/chrome/browser/slick/slick_memory_limiter.cc
+@@ -0,0 +1,109 @@
++// Copyright 2026 Redline Development
++// Use of this source code is governed by the GPL-3.0 license that can be
++// found in the LICENSE file.
++
++#include "chrome/browser/slick/slick_memory_limiter.h"
++
++#include <stdint.h>
++
++#include <utility>
++
++#include "base/functional/bind.h"
++#include "base/process/process_handle.h"
++#include "base/time/time.h"
++#include "chrome/browser/browser_process.h"
++#include "chrome/browser/resource_coordinator/tab_manager.h"
++#include "components/prefs/pref_registry_simple.h"
++#include "components/prefs/pref_service.h"
++#include "services/resource_coordinator/public/cpp/memory_instrumentation/memory_instrumentation.h"
++
++namespace slick {
++
++namespace {
++
++// How often memory is measured while a limit is set.
++constexpr base::TimeDelta kCheckInterval = base::Seconds(15);
++
++}  // namespace
++
++// static
++MemoryLimiter* MemoryLimiter::GetInstance() {
++  static base::NoDestructor<MemoryLimiter> instance;
++  return instance.get();
++}
++
++// static
++void MemoryLimiter::RegisterLocalStatePrefs(PrefRegistrySimple* registry) {
++  registry->RegisterIntegerPref(kMemoryLimitMbPref, 0);
++}
++
++MemoryLimiter::MemoryLimiter() = default;
++MemoryLimiter::~MemoryLimiter() = default;
++
++void MemoryLimiter::Start() {
++  PrefService* local_state = g_browser_process->local_state();
++  if (!local_state || !pref_registrar_.IsEmpty()) {
++    return;
++  }
++  pref_registrar_.Init(local_state);
++  pref_registrar_.Add(kMemoryLimitMbPref,
++                      base::BindRepeating(&MemoryLimiter::OnLimitChanged,
++                                          base::Unretained(this)));
++  OnLimitChanged();
++}
++
++void MemoryLimiter::OnLimitChanged() {
++  const int limit_mb =
++      g_browser_process->local_state()->GetInteger(kMemoryLimitMbPref);
++  if (limit_mb <= 0) {
++    timer_.Stop();
++    return;
++  }
++  if (!timer_.IsRunning()) {
++    timer_.Start(FROM_HERE, kCheckInterval,
++                 base::BindRepeating(&MemoryLimiter::Check,
++                                     base::Unretained(this)));
++  }
++}
++
++void MemoryLimiter::Check() {
++  auto* instrumentation =
++      memory_instrumentation::MemoryInstrumentation::GetInstance();
++  if (check_pending_ || !instrumentation) {
++    return;
++  }
++  check_pending_ = true;
++  instrumentation->RequestPrivateMemoryFootprint(
++      base::kNullProcessId, base::BindOnce(&MemoryLimiter::OnMemoryDump,
++                                           weak_factory_.GetWeakPtr()));
++}
++
++void MemoryLimiter::OnMemoryDump(
++    memory_instrumentation::mojom::RequestOutcome outcome,
++    std::unique_ptr<memory_instrumentation::GlobalMemoryDump> dump) {
++  check_pending_ = false;
++  if (outcome != memory_instrumentation::mojom::RequestOutcome::kSuccess ||
++      !dump) {
++    return;
++  }
++  const int limit_mb =
++      g_browser_process->local_state()->GetInteger(kMemoryLimitMbPref);
++  if (limit_mb <= 0) {
++    return;
++  }
++  uint64_t total_kb = 0;
++  for (const auto& process : dump->process_dumps()) {
++    total_kb += process.os_dump().private_footprint_kb;
++  }
++  if (total_kb <= static_cast<uint64_t>(limit_mb) * 1024) {
++    return;
++  }
++  // Over the limit: put the least important background tab to sleep. The
++  // next check runs after the memory has been returned, so tabs go one at a
++  // time and only as many as needed.
++  if (auto* tab_manager = g_browser_process->GetTabManager()) {
++    tab_manager->DiscardTabByExtension(nullptr);
++  }
++}
++
++}  // namespace slick
+diff --git a/chrome/browser/slick/slick_memory_limiter.h b/chrome/browser/slick/slick_memory_limiter.h
+new file mode 100644
+index 0000000..17e03b8
+--- /dev/null
++++ b/chrome/browser/slick/slick_memory_limiter.h
+@@ -0,0 +1,60 @@
++// Copyright 2026 Redline Development
++// Use of this source code is governed by the GPL-3.0 license that can be
++// found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_SLICK_SLICK_MEMORY_LIMITER_H_
++#define CHROME_BROWSER_SLICK_SLICK_MEMORY_LIMITER_H_
++
++#include <memory>
++
++#include "base/memory/weak_ptr.h"
++#include "base/no_destructor.h"
++#include "base/timer/timer.h"
++#include "components/prefs/pref_change_registrar.h"
++#include "services/resource_coordinator/public/cpp/memory_instrumentation/global_memory_dump.h"
++#include "services/resource_coordinator/public/mojom/memory_instrumentation/memory_instrumentation.mojom.h"
++
++class PrefRegistrySimple;
++
++namespace slick {
++
++// Browser-wide memory limit in megabytes. 0 turns the limiter off.
++inline constexpr char kMemoryLimitMbPref[] = "slick.memory_limit_mb";
++
++// Keeps the browser's total memory under a limit the user picks in
++// Settings > Performance. While the limit is exceeded it puts the least
++// important background tab to sleep, one tab per check. Sleeping tabs stay in
++// the tab strip and reload when clicked. The tab in front is never touched,
++// so the limit is a target and not a hard cap.
++class MemoryLimiter {
++ public:
++  static MemoryLimiter* GetInstance();
++  static void RegisterLocalStatePrefs(PrefRegistrySimple* registry);
++
++  MemoryLimiter(const MemoryLimiter&) = delete;
++  MemoryLimiter& operator=(const MemoryLimiter&) = delete;
++
++  // Called once, after local state and the tab manager are ready.
++  void Start();
++
++ private:
++  friend class base::NoDestructor<MemoryLimiter>;
++
++  MemoryLimiter();
++  ~MemoryLimiter();
++
++  void OnLimitChanged();
++  void Check();
++  void OnMemoryDump(
++      memory_instrumentation::mojom::RequestOutcome outcome,
++      std::unique_ptr<memory_instrumentation::GlobalMemoryDump> dump);
++
++  PrefChangeRegistrar pref_registrar_;
++  base::RepeatingTimer timer_;
++  bool check_pending_ = false;
++  base::WeakPtrFactory<MemoryLimiter> weak_factory_{this};
++};
++
++}  // namespace slick
++
++#endif  // CHROME_BROWSER_SLICK_SLICK_MEMORY_LIMITER_H_
+diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+index 4800723..1ebc53e 100644
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -1363,6 +1363,10 @@ void AddPerformanceStrings(content::WebUIDataSource* html_source) {
+        IDS_SETTINGS_PERFORMANCE_GENERAL_PAGE_TITLE},
+       {"memoryPageTitle", IDS_SETTINGS_PERFORMANCE_MEMORY_PAGE_TITLE},
+       {"speedPageTitle", IDS_SETTINGS_PERFORMANCE_SPEED_PAGE_TITLE},
++      {"slickMemoryLimitLabel", IDS_SETTINGS_SLICK_MEMORY_LIMIT_LABEL},
++      {"slickMemoryLimitDescription",
++       IDS_SETTINGS_SLICK_MEMORY_LIMIT_DESCRIPTION},
++      {"slickMemoryLimitOff", IDS_SETTINGS_SLICK_MEMORY_LIMIT_OFF},
+       {"memorySaverModeLabel",
+        IDS_SETTINGS_PERFORMANCE_MEMORY_SAVER_MODE_SETTING},
+       {"memorySaverModeHeuristicsLabel",
