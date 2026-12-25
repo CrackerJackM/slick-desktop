@@ -36,6 +36,22 @@ jobs:
           if (-not (Select-String -Path _slick/chromium/slick/HELIUM_REVISION -Pattern 'a2c0cdd211aee6263fe5c26de1af7702d48d2a2a' -Quiet)) { throw 'pinned commit mismatch' }
           python _slick/chromium/slick/layer.py --platform-repo .
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Free disk space
+        shell: pwsh
+        run: |
+          Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table Name, @{n='UsedGB';e={[int]($_.Used/1GB)}}, @{n='FreeGB';e={[int]($_.Free/1GB)}}
+          $junk = 'C:\Android', 'C:\Program Files (x86)\Android', 'C:\ghcup', 'C:\rtools45', 'C:\rtools44', 'C:\Miniconda',
+                  'C:\Strawberry', 'C:\msys64', 'C:\vcpkg', 'C:\SeleniumWebDrivers', 'C:\Julia', 'C:\tools',
+                  'C:\Program Files\MongoDB', 'C:\Program Files\PostgreSQL', 'C:\Program Files\MySQL',
+                  'C:\Program Files\Azure Cosmos DB Emulator', 'C:\Program Files\Microsoft SQL Server',
+                  'C:\Program Files\Mozilla Firefox', 'C:\Program Files\Google\Chrome',
+                  'C:\hostedtoolcache\windows\CodeQL', 'C:\hostedtoolcache\windows\go', 'C:\hostedtoolcache\windows\Ruby',
+                  'C:\hostedtoolcache\windows\PyPy', 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk',
+                  'C:\Users\runneradmin\.cargo', 'C:\Users\runneradmin\.rustup', 'C:\Users\runneradmin\.dotnet'
+          foreach ($d in $junk) { if (Test-Path $d) { cmd /c rmdir /s /q "$d" 2>$null } }
+          docker system prune -af 2>$null | Out-Null
+          Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table Name, @{n='UsedGB';e={[int]($_.Used/1GB)}}, @{n='FreeGB';e={[int]($_.Free/1GB)}}
+          exit 0
       - uses: ./.github/actions/prepare-environment
       - uses: ./.github/actions/stage
         id: stage
