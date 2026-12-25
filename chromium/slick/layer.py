@@ -24,6 +24,20 @@ import subprocess
 import sys
 from pathlib import Path
 
+
+
+# Always UTF-8 and never touch line endings, whatever the platform's defaults are.
+def _read_text(self, *_a, **_k):
+    return self.read_bytes().decode('utf-8')
+
+
+def _write_text(self, data, *_a, **_k):
+    return self.write_bytes(data.encode('utf-8'))
+
+
+Path.read_text = _read_text
+Path.write_text = _write_text
+
 SLICK = Path(__file__).resolve().parent
 PINNED = (SLICK / 'HELIUM_REVISION').read_text().split()[0]
 
