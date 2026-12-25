@@ -1,0 +1,38 @@
+diff --git a/chrome/browser/resources/downloads/BUILD.gn b/chrome/browser/resources/downloads/BUILD.gn
+index c6e4405..87f0c97 100644
+--- a/chrome/browser/resources/downloads/BUILD.gn
++++ b/chrome/browser/resources/downloads/BUILD.gn
+@@ -14,6 +14,7 @@ build_webui("build") {
+     "images/incognito_marker.svg",
+     "images/incognito_marker_old.svg",
+     "images/no_downloads.svg",
++    "images/slick_no_downloads.png",
+   ]
+ 
+   ts_files = [
+diff --git a/chrome/browser/resources/downloads/manager.css b/chrome/browser/resources/downloads/manager.css
+index 5d92f27..f8520fb 100644
+--- a/chrome/browser/resources/downloads/manager.css
++++ b/chrome/browser/resources/downloads/manager.css
+@@ -84,7 +84,7 @@ cr-toast-manager {
+ }
+ 
+ #no-downloads .illustration {
+-  background: url(images/no_downloads.svg) no-repeat
++  background: url(images/slick_no_downloads.png) no-repeat
+       center center;
+   background-size: contain;
+   height: 144px;
+diff --git a/chrome/browser/resources/new_tab_page_incognito_guest/incognito_tab.css b/chrome/browser/resources/new_tab_page_incognito_guest/incognito_tab.css
+index 9c5ca7a..002b8dd 100644
+--- a/chrome/browser/resources/new_tab_page_incognito_guest/incognito_tab.css
++++ b/chrome/browser/resources/new_tab_page_incognito_guest/incognito_tab.css
+@@ -49,7 +49,7 @@ em {
+ /** Icon -------------------------------------------------------------------- */
+ 
+ .icon {
+-  content: url(../../../../ui/webui/resources/images/incognito_splash.svg);
++  content: url(slick_private_helmet.png);
+   height: 120px;
+   width: 120px;
+ }

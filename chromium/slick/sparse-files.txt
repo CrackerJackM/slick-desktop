@@ -29,3 +29,7 @@ chrome/browser/prefs/browser_prefs.cc
 chrome/browser/chrome_browser_main.cc
 chrome/browser/resources/settings/performance_page/memory_page.html.ts
 chrome/browser/resources/settings/performance_page/memory_page.ts
+chrome/browser/resources/new_tab_page_incognito_guest/incognito_tab.html
+chrome/browser/resources/new_tab_page_incognito_guest/incognito_tab.css
+chrome/browser/resources/downloads/manager.css
+chrome/browser/resources/downloads/BUILD.gn

@@ -159,6 +159,24 @@ def layer_helium(helium):
                 sys.exit(f'layer: Helium no longer has {target}')
             shutil.copy(f, target)
 
+    # 3b. Slick art. Helium's own resource step copies these into the source tree.
+    art = {
+        'private_helmet.png': ['chrome/browser/resources/new_tab_page_incognito_guest/slick_private_helmet.png'],
+        'no_downloads.png': ['chrome/browser/resources/downloads/images/slick_no_downloads.png'],
+        'error_cone_100.png': ['components/resources/default_100_percent/neterror/error_network_generic.png'],
+        'error_cone_200.png': ['components/resources/default_200_percent/neterror/error_network_generic.png'],
+    }
+    art_dir = helium / 'resources' / 'slick_art'
+    art_dir.mkdir(exist_ok=True)
+    listing = helium / 'resources' / 'helium_resources.txt'
+    lines = listing.read_text().rstrip('\n') + '\n\n# Slick art\n'
+    for name, targets in art.items():
+        shutil.copy(SLICK / 'resources' / 'art' / name, art_dir / name)
+        for target in targets:
+            lines += f'slick_art/{name} {target}\n'
+    listing.write_text(lines)
+    changes.append(f'added {len(art)} Slick art files')
+
     # 4. extensions straight from the Chrome Web Store when Helium's proxy is not in use
     helpers = helium / 'chromium' / 'components' / 'helium_services' / 'helium_services_helpers.cc'
     edit(helpers, """GURL GetExtensionUpdateURL(const PrefService& prefs) {
