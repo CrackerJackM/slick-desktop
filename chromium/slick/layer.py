@@ -26,12 +26,22 @@ from pathlib import Path
 
 
 
-# Always UTF-8 and never touch line endings, whatever the platform's defaults are.
+# Always UTF-8. A Windows checkout may have CRLF line endings: edits are written against LF,
+# so text is handed out as LF and written back with whatever the file had.
+_crlf = set()
+
+
 def _read_text(self, *_a, **_k):
-    return self.read_bytes().decode('utf-8')
+    text = self.read_bytes().decode('utf-8')
+    if '\r\n' in text:
+        _crlf.add(str(self))
+        text = text.replace('\r\n', '\n')
+    return text
 
 
 def _write_text(self, data, *_a, **_k):
+    if str(self) in _crlf:
+        data = data.replace('\n', '\r\n')
     return self.write_bytes(data.encode('utf-8'))
 
 
