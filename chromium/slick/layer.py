@@ -112,6 +112,12 @@ def layer_helium(helium):
     edit(utils, "    (r'((?:Google )?Chrom(e|ium))_unreplace', r'\\1'),\n",
          "    (r'((?:Google )?Chrom(e|ium)|Helium)_unreplace', r'\\1'),\n")
     sub = helium / 'utils' / 'name_substitution.py'
+    # Renaming rewrites each string file through an XML writer, which adds an <?xml ...?> line.
+    # Helium's onboarding strings now get renamed too, and their own reader rejects that line.
+    edit(sub, "    replaced = replaced.replace('!!dollar-sign-literal!!', '&#36;')\n",
+         "    replaced = replaced.replace('!!dollar-sign-literal!!', '&#36;')\n"
+         "    if not original_text.lstrip().startswith('<?xml'):\n"
+         "        replaced = replaced.split('?>', 1)[1].lstrip('\\n')\n", count=2)
     edit(sub, "('chrome://about', 'helium://about')", "('chrome://about', 'slick://about')")
     edit(sub, "(' Chrome  ', ' Helium  ')", "(' Chrome  ', ' Slick  ')")
     edit(sub, "('Google Chrome', 'Helium')", "('Google Chrome', 'Slick')")
