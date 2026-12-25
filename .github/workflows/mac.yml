@@ -1,0 +1,64 @@
+name: Build Slick for Mac
+# Run by hand from the Actions tab. The finished disk image appears under the run's Artifacts
+# as slick_<version>_arm64-macos.dmg. It is not signed by Apple yet.
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: arm64 for Apple silicon, x86_64 for Intel
+        default: arm64
+permissions:
+  contents: read
+jobs:
+  resources:
+    uses: ./.github/workflows/mac-phase.yml
+    with: { arch: "${{ inputs.arch }}", mode: resources }
+  build_01:
+    needs: resources
+    uses: ./.github/workflows/mac-phase.yml
+    with: { arch: "${{ inputs.arch }}", mode: first }
+  build_02:
+    needs: build_01
+    if: needs.build_01.outputs.status == 'running'
+    uses: ./.github/workflows/mac-phase.yml
+    with: { arch: "${{ inputs.arch }}", mode: resume }
+  build_03:
+    needs: build_02
+    if: needs.build_02.outputs.status == 'running'
+    uses: ./.github/workflows/mac-phase.yml
+    with: { arch: "${{ inputs.arch }}", mode: resume }
+  build_04:
+    needs: build_03
+    if: needs.build_03.outputs.status == 'running'
+    uses: ./.github/workflows/mac-phase.yml
+    with: { arch: "${{ inputs.arch }}", mode: resume }
+  build_05:
+    needs: build_04
+    if: needs.build_04.outputs.status == 'running'
+    uses: ./.github/workflows/mac-phase.yml
+    with: { arch: "${{ inputs.arch }}", mode: resume }
+  build_06:
+    needs: build_05
+    if: needs.build_05.outputs.status == 'running'
+    uses: ./.github/workflows/mac-phase.yml
+    with: { arch: "${{ inputs.arch }}", mode: resume }
+  build_07:
+    needs: build_06
+    if: needs.build_06.outputs.status == 'running'
+    uses: ./.github/workflows/mac-phase.yml
+    with: { arch: "${{ inputs.arch }}", mode: resume }
+  build_08:
+    needs: build_07
+    if: needs.build_07.outputs.status == 'running'
+    uses: ./.github/workflows/mac-phase.yml
+    with: { arch: "${{ inputs.arch }}", mode: resume }
+  build_09:
+    needs: build_08
+    if: needs.build_08.outputs.status == 'running'
+    uses: ./.github/workflows/mac-phase.yml
+    with: { arch: "${{ inputs.arch }}", mode: resume }
+  build_10:
+    needs: build_09
+    if: needs.build_09.outputs.status == 'running'
+    uses: ./.github/workflows/mac-phase.yml
+    with: { arch: "${{ inputs.arch }}", mode: resume }

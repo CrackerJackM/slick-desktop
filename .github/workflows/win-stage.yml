@@ -1,0 +1,60 @@
+name: Windows build stage
+# One six-hour slice of the Windows build, resumed by the next slice until it finishes.
+on:
+  workflow_call:
+    inputs:
+      resume: { required: true, type: boolean }
+    outputs:
+      finished:
+        value: ${{ jobs.stage.outputs.finished }}
+      packaged:
+        value: ${{ jobs.stage.outputs.packaged }}
+permissions:
+  contents: read
+jobs:
+  stage:
+    runs-on: windows-2025
+    outputs:
+      finished: ${{ steps.stage.outputs.finished }}
+      packaged: ${{ steps.stage.outputs.package_here }}
+    steps:
+      - name: Get Helium (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: imputnet/helium-windows
+          ref: a2c0cdd211aee6263fe5c26de1af7702d48d2a2a
+          submodules: recursive
+          persist-credentials: false
+      - name: Get Slick
+        uses: actions/checkout@v4
+        with:
+          path: _slick
+          persist-credentials: false
+      - name: Apply the Slick layer
+        shell: pwsh
+        run: |
+          if (-not (Select-String -Path _slick/chromium/slick/HELIUM_REVISION -Pattern 'a2c0cdd211aee6263fe5c26de1af7702d48d2a2a' -Quiet)) { throw 'pinned commit mismatch' }
+          python _slick/chromium/slick/layer.py --platform-repo .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: ./.github/actions/prepare-environment
+      - uses: ./.github/actions/stage
+        id: stage
+        with:
+          arm: false
+          from_artifact: ${{ inputs.resume }}
+          package_here: true
+      - name: Package (unsigned)
+        if: steps.stage.outputs.package_here == 'true'
+        shell: pwsh
+        working-directory: C:\helium-windows
+        run: |
+          python package.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Upload installers
+        if: steps.stage.outputs.package_here == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: slick-windows-x64
+          path: C:\helium-windows\build\slick_*
+          if-no-files-found: error
+          compression-level: 0

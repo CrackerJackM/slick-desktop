@@ -1,0 +1,84 @@
+--- a/chrome/browser/ui/layout_constants.cc
++++ b/chrome/browser/ui/layout_constants.cc
+@@ -77,7 +77,8 @@ int GetLayoutConstant(LayoutConstant constant) {
+     case LayoutConstant::kLocationBarChildInternalSpacing:
+       return touch_ui ? 10 : (spacious ? 4 : 7);
+     case LayoutConstant::kLocationBarChildCornerRadius:
+-      return 6;
++      // Slick: half the tallest child, so highlights follow the pill.
++      return GetLayoutConstant(LayoutConstant::kLocationBarHeight) / 2;
+     case LayoutConstant::kLocationBarChipIconSize:
+       return 16;
+     case LayoutConstant::kLocationBarChipPadding:
+@@ -192,7 +193,7 @@ int GetLayoutConstant(LayoutConstant constant) {
+     case LayoutConstant::kMainBackgroundRegionCornerRadius:
+     case LayoutConstant::kToolbarCornerRadius:
+     case LayoutConstant::kVerticalTabCornerRadius:
+-      return 8;
++      return 14;  // Slick: rounder panels and vertical tabs.
+     case LayoutConstant::kVerticalTabHeight:
+       // Spacious density matches the height of horizontal tabs.
+       return spacious ? GetLayoutConstant(LayoutConstant::kLocationBarHeight)
+--- a/chrome/browser/ui/tabs/tab_style.cc
++++ b/chrome/browser/ui/tabs/tab_style.cc
+@@ -116,7 +116,7 @@ int TabStyle::GetMinimumInactiveWidth() const {
+ }
+ 
+ int TabStyle::GetTopCornerRadius() const {
+-  return 8;
++  return 14;  // Slick: tabs are close to pills.
+ }
+ 
+ int TabStyle::GetBottomCornerRadius() const {
+--- a/chrome/browser/ui/views/location_bar/icon_label_bubble_view.cc
++++ b/chrome/browser/ui/views/location_bar/icon_label_bubble_view.cc
+@@ -601,8 +601,8 @@ gfx::RoundedCornersF IconLabelBubbleView::GetCornerRadii() const {
+     return radii_.value();
+   }
+ 
+-  // location bar rounding is 8px and padding is 2px, so inner rounding is 6px
+-  return gfx::RoundedCornersF(6.0f);
++  // Slick: chips inside the pill-shaped address bar are pills too.
++  return gfx::RoundedCornersF(GetPreferredSize().height() / 2);
+ }
+ 
+ void IconLabelBubbleView::SetCornerRadii(const gfx::RoundedCornersF& radii) {
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -617,8 +617,8 @@ int LocationBarView::GetBorderRadius() const {
+ 
+ // static
+ int LocationBarView::ComputeBorderRadius(gfx::Size size) {
+-  return ChromeLayoutProvider::Get()->GetCornerRadiusMetric(
+-      views::Emphasis::kHigh, size);
++  // Slick: the address bar is a full pill.
++  return size.height() / 2;
+ }
+ 
+ // static
+--- a/chrome/browser/ui/views/toolbar/toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_button.cc
+@@ -165,8 +165,8 @@ void ToolbarButton::ClearHighlight() {
+ }
+ 
+ int ToolbarButton::GetRoundedCornerRadius() const {
+-  return ChromeLayoutProvider::Get()->GetCornerRadiusMetric(
+-      views::Emphasis::kHigh, GetTargetSize());
++  // Slick: toolbar buttons are circles (pills when they carry a label).
++  return GetTargetSize().height() / 2;
+ }
+ 
+ float ToolbarButton::GetCornerRadiusFor(ToolbarButton::Edge edge) const {
+--- a/chrome/browser/ui/views/toolbar/toolbar_ink_drop_util.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_ink_drop_util.cc
+@@ -40,8 +40,8 @@ class ToolbarButtonHighlightPathGenerator
+     gfx::Rect rect(view->size());
+     rect.Inset(GetToolbarInkDropInsets(view));
+ 
+-    const int radii = ChromeLayoutProvider::Get()->GetCornerRadiusMetric(
+-        views::Emphasis::kHigh, rect.size());
++    // Slick: hover and press highlights are circles or pills.
++    const int radii = rect.height() / 2;
+ 
+     return SkPath::RRect(
+         SkRRect::MakeRectXY(gfx::RectToSkRect(rect), radii, radii));

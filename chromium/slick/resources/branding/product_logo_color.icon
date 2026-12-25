@@ -1,0 +1,22 @@
+// Copyright 2026 Redline Development
+// You can use, redistribute, and/or modify this source code under
+// the terms of the GPL-3.0 license that can be found in the LICENSE file.
+
+// The Slick compass in colour: near-black tile, light ring, Redline red needle.
+CANVAS_DIMENSIONS, 256,
+NEW_PATH,
+PATH_COLOR_ARGB, 0xFF, 0x11, 0x13, 0x18,
+ROUND_RECT, 0, 0, 256, 256, 67,
+NEW_PATH,
+PATH_COLOR_ARGB, 0xFF, 0xF3, 0xF4, 0xF6,
+STROKE, 15,
+CIRCLE, 128, 128, 78,
+NEW_PATH,
+FILL_RULE_NONZERO,
+PATH_COLOR_ARGB, 0xFF, 0xE1, 0x1D, 0x2E,
+MOVE_TO, 174, 82,
+LINE_TO, 142, 142,
+LINE_TO, 82, 174,
+LINE_TO, 114, 114,
+LINE_TO, 174, 82,
+CLOSE

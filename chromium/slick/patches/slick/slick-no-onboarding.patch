@@ -1,0 +1,13 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -275,7 +275,9 @@ void RegisterBrowserUserPrefs(user_prefs::PrefRegistrySyncable* registry) {
+     registry->RegisterBooleanPref(prefs::kHeliumExtProxyEnabled, true);
+     registry->RegisterBooleanPref(prefs::kHeliumSpellcheckEnabled, true);
+     registry->RegisterStringPref(prefs::kHeliumServicesOrigin, "");
+-    registry->RegisterBooleanPref(prefs::kHeliumDidOnboarding, false);
++    // Slick: no first-run setup page. Helium's hosted services stay off until
++    // someone turns them on in settings (kHeliumServicesConsented is false).
++    registry->RegisterBooleanPref(prefs::kHeliumDidOnboarding, true);
+     registry->RegisterBooleanPref(prefs::kHeliumServicesConsented, false);
+     registry->RegisterBooleanPref(prefs::kHeliumUpdateFetchingEnabled, true);
+     registry->RegisterBooleanPref(prefs::kHeliumUBlockAssetsEnabled, true);

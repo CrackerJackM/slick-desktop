@@ -1,0 +1,17 @@
+# Chromium files the Slick patches touch. sparse.py downloads just these.
+chrome/app/theme/chromium/BRANDING
+ui/color/ref_color_mixer.cc
+ui/color/sys_color_mixer.cc
+ui/gfx/color_palette.h
+chrome/browser/themes/theme_service.cc
+chrome/browser/ui/layout_constants.cc
+chrome/browser/ui/layout_constants.h
+chrome/browser/ui/views/location_bar/location_bar_view.cc
+chrome/browser/ui/views/location_bar/location_bar_view.h
+chrome/browser/ui/views/location_bar/icon_label_bubble_view.cc
+chrome/browser/ui/tabs/tab_style.cc
+chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
+chrome/browser/ui/views/toolbar/toolbar_button.cc
+chrome/browser/ui/views/toolbar/toolbar_ink_drop_util.cc
+chrome/browser/ui/views/chrome_layout_provider.cc
+chrome/browser/ui/browser_ui_prefs.cc

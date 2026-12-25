@@ -1,0 +1,13 @@
+--- a/chrome/browser/themes/theme_service.cc
++++ b/chrome/browser/themes/theme_service.cc
+@@ -323,7 +323,9 @@ void ThemeService::RegisterProfilePrefs(
+   registry->RegisterIntegerPref(themes::kPolicyThemeColor, SK_ColorTRANSPARENT);
+   registry->RegisterIntegerPref(
+       prefs::kBrowserColorScheme,
+-      std::to_underlying(ThemeService::BrowserColorScheme::kSystem));
++      // Slick: dark is the default. Light and "match device" stay available
++      // under Appearance.
++      std::to_underlying(ThemeService::BrowserColorScheme::kDark));
+   registry->RegisterIntegerPref(prefs::kUserColor, SK_ColorTRANSPARENT);
+   registry->RegisterIntegerPref(
+       prefs::kBrowserColorVariant,

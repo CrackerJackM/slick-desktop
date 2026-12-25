@@ -1,0 +1,82 @@
+name: Build Slick for Windows
+# Run by hand from the Actions tab. The installer appears under the run's Artifacts as
+# slick-windows-x64. It is not code signed yet, so Windows SmartScreen will warn on first run.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stage_01:
+    uses: ./.github/workflows/win-stage.yml
+    with: { resume: false }
+  stage_02:
+    needs: stage_01
+    if: needs.stage_01.outputs.finished == 'false'
+    uses: ./.github/workflows/win-stage.yml
+    with: { resume: true }
+  stage_03:
+    needs: stage_02
+    if: needs.stage_02.outputs.finished == 'false'
+    uses: ./.github/workflows/win-stage.yml
+    with: { resume: true }
+  stage_04:
+    needs: stage_03
+    if: needs.stage_03.outputs.finished == 'false'
+    uses: ./.github/workflows/win-stage.yml
+    with: { resume: true }
+  stage_05:
+    needs: stage_04
+    if: needs.stage_04.outputs.finished == 'false'
+    uses: ./.github/workflows/win-stage.yml
+    with: { resume: true }
+  stage_06:
+    needs: stage_05
+    if: needs.stage_05.outputs.finished == 'false'
+    uses: ./.github/workflows/win-stage.yml
+    with: { resume: true }
+  stage_07:
+    needs: stage_06
+    if: needs.stage_06.outputs.finished == 'false'
+    uses: ./.github/workflows/win-stage.yml
+    with: { resume: true }
+  stage_08:
+    needs: stage_07
+    if: needs.stage_07.outputs.finished == 'false'
+    uses: ./.github/workflows/win-stage.yml
+    with: { resume: true }
+  stage_09:
+    needs: stage_08
+    if: needs.stage_08.outputs.finished == 'false'
+    uses: ./.github/workflows/win-stage.yml
+    with: { resume: true }
+  stage_10:
+    needs: stage_09
+    if: needs.stage_09.outputs.finished == 'false'
+    uses: ./.github/workflows/win-stage.yml
+    with: { resume: true }
+  stage_11:
+    needs: stage_10
+    if: needs.stage_10.outputs.finished == 'false'
+    uses: ./.github/workflows/win-stage.yml
+    with: { resume: true }
+  stage_12:
+    needs: stage_11
+    if: needs.stage_11.outputs.finished == 'false'
+    uses: ./.github/workflows/win-stage.yml
+    with: { resume: true }
+  stage_13:
+    needs: stage_12
+    if: needs.stage_12.outputs.finished == 'false'
+    uses: ./.github/workflows/win-stage.yml
+    with: { resume: true }
+  stage_14:
+    needs: stage_13
+    if: needs.stage_13.outputs.finished == 'false'
+    uses: ./.github/workflows/win-stage.yml
+    with: { resume: true }
+  # A stage that finishes compiling too late to package hands over to this one.
+  package:
+    needs: [stage_01, stage_02, stage_03, stage_04, stage_05, stage_06, stage_07, stage_08, stage_09, stage_10, stage_11, stage_12, stage_13, stage_14]
+    if: always() && contains(needs.*.outputs.finished, 'true') && !contains(needs.*.outputs.packaged, 'true')
+    uses: ./.github/workflows/win-stage.yml
+    with: { resume: true }

@@ -1,0 +1,16 @@
+// Copyright 2026 Redline Development
+// You can use, redistribute, and/or modify this source code under
+// the terms of the GPL-3.0 license that can be found in the LICENSE file.
+
+// The Slick compass: a ring with a needle pointing north-east.
+CANVAS_DIMENSIONS, 56,
+STROKE, 4,
+CIRCLE, 28, 28, 22,
+NEW_PATH,
+FILL_RULE_NONZERO,
+MOVE_TO, 40, 16,
+LINE_TO, 32, 32,
+LINE_TO, 16, 40,
+LINE_TO, 24, 24,
+LINE_TO, 40, 16,
+CLOSE

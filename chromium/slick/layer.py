@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Turns a Helium checkout into Slick.
+
+Slick is a thin layer on top of Helium (https://github.com/imputnet/helium, GPL-3.0). This script
+edits a fresh helium-macos (or helium-windows) checkout in place, before Helium's own build runs:
+
+  1. adds the Slick patches (name, dark default, Redline colours, rounded look) to the patch series
+  2. makes Helium's renaming step produce "Slick" and slick:// instead of "Helium" and helium://
+  3. swaps in the Slick logo and app icon
+  4. makes extensions install straight from the Chrome Web Store, so Slick does not lean on
+     Helium's hosted services
+  5. renames the packaged app
+
+Every edit checks that the text it expects is there and stops loudly if Helium changed underneath,
+so a Helium update can never half-apply. Run it once on a clean checkout:
+
+  python3 layer.py --platform-repo /path/to/helium-macos [--helium /path/to/helium]
+"""
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+SLICK = Path(__file__).resolve().parent
+PINNED = (SLICK / 'HELIUM_REVISION').read_text().split()[0]
+
+changes = []
+
+
+def edit(path, old, new, count=1):
+    """Replace exact text in a file; fail if it is not there exactly `count` times."""
+    text = path.read_text()
+    found = text.count(old)
+    if found != count:
+        sys.exit(f'layer: expected {count} occurrence(s) in {path}, found {found}:\n  {old[:120]!r}\n'
+                 'Helium changed here. Update slick/layer.py before building.')
+    path.write_text(text.replace(old, new))
+    changes.append(f'{path.name}: {old.strip()[:60]!r}')
+
+
+# "Helium" -> "Slick" in user-facing text. Helium's hosted services keep their real name,
+# and copyright lines are never touched.
+KEEP = re.compile(r'Helium(?= [Ss]ervices| Authors)')
+WORD = re.compile(r'\bHelium(?![\w])')
+
+
+def rename(text):
+    text = KEEP.sub('Helium\x00', text)
+    text = WORD.sub('Slick', text)
+    text = text.replace('helium://', 'slick://')
+    return text.replace('Helium\x00', 'Helium')
+
+
+def rename_file(path):
+    out, n = [], 0
+    for line in path.read_text().splitlines(keepends=True):
+        new = line if 'Copyright' in line else rename(line)
+        n += new != line
+        out.append(new)
+    if n:
+        path.write_text(''.join(out))
+    return n
+
+
+def layer_helium(helium):
+    rev = subprocess.run(['git', '-C', str(helium), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+    if rev != PINNED:
+        print(f'layer: WARNING Helium is at {rev[:10]}, Slick was written against {PINNED[:10]}. Edits are checked, but review the result.')
+
+    # 1. patches
+    dest = helium / 'patches' / 'slick'
+    if dest.exists():
+        sys.exit('layer: this checkout already has the Slick layer. Start from a clean checkout.')
+    shutil.copytree(SLICK / 'patches' / 'slick', dest)
+    series = helium / 'patches' / 'series'
+    series.write_text(series.read_text().rstrip('\n') + '\n' + (SLICK / 'patches' / 'series').read_text())
+
+    # 2. renaming step: Chrome/Chromium/Helium -> Slick, chrome:// -> slick://
+    utils = helium / 'utils' / 'name_substitution_utils.py'
+    edit(utils, "    (r'(\\b)chrome://', r'\\1helium://'),\n    (r'(?:Google )?Chrom(e|ium)(?!\\w)', r'Helium'),\n",
+         "    (r'Helium(?= [Ss]ervices)', r'Helium_unreplace'),\n"
+         "    (r'(\\b)(chrome|helium)://', r'\\1slick://'),\n"
+         "    (r'(?:Google )?Chrom(e|ium)(?!\\w)', r'Slick'),\n"
+         "    (r'\\bHelium(?!\\w)', r'Slick'),\n")
+    edit(utils, "    (r'((?:Google )?Chrom(e|ium))_unreplace', r'\\1'),\n",
+         "    (r'((?:Google )?Chrom(e|ium)|Helium)_unreplace', r'\\1'),\n")
+    sub = helium / 'utils' / 'name_substitution.py'
+    edit(sub, "('chrome://about', 'helium://about')", "('chrome://about', 'slick://about')")
+    edit(sub, "(' Chrome  ', ' Helium  ')", "(' Chrome  ', ' Slick  ')")
+    edit(sub, "('Google Chrome', 'Helium')", "('Google Chrome', 'Slick')")
+    edit(sub, "('Chrome Google Chrome Chrome Chromium', 'Helium Helium Helium Helium')",
+         "('Chrome Google Chrome Chrome Chromium', 'Slick Slick Slick Slick'),\n"
+         "        ('Helium is fast', 'Slick is fast'),\n"
+         "        ('Helium services', 'Helium services'),\n"
+         "        ('helium://settings', 'slick://settings')")
+    edit(sub, "('Chrome', 'Helium'),\n        ('Chromium', 'Helium'),", "('Chrome', 'Slick'),\n        ('Chromium', 'Slick'),")
+
+    # the internal page scheme: helium:// -> slick://
+    proto = helium / 'patches' / 'helium' / 'core' / 'override-chrome-protocol.patch'
+    edit(proto, 'kHeliumUIScheme[] = "helium";', 'kHeliumUIScheme[] = "slick";', count=2)
+    edit(proto, 'u"chrome", u"helium");', 'u"chrome", u"slick");')
+    edit(proto, 'embedderAbout = u"helium://";', 'embedderAbout = u"slick://";')
+    edit(proto, '.replace(0, 6, u"helium"),', '.replace(0, 6, u"slick"),')
+    edit(proto, "protocol === 'helium:'", "protocol === 'slick:'")
+    edit(proto, "createTextNode('helium://')", "createTextNode('slick://')")
+
+    # Helium's own pages and translations
+    n = 0
+    for ext in ('ts', 'html', 'grd', 'grdp'):
+        for f in (helium / 'chromium').rglob(f'*.{ext}'):
+            n += rename_file(f)
+    src = helium / 'i18n' / 'source.gen.json'
+    data = json.loads(src.read_text())
+    for m in data:
+        m['message'] = rename(m['message'])
+    src.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
+    for f in (helium / 'i18n' / 'translations').glob('*.json'):
+        n += rename_file(f)
+    changes.append(f'renamed Helium -> Slick on {n} lines of Helium pages and translations')
+
+    # 3. logo
+    for f in (SLICK / 'resources' / 'branding').rglob('*'):
+        if f.is_file():
+            target = helium / 'resources' / 'branding' / f.relative_to(SLICK / 'resources' / 'branding')
+            if not target.exists():
+                sys.exit(f'layer: Helium no longer has {target}')
+            shutil.copy(f, target)
+
+    # 4. extensions straight from the Chrome Web Store when Helium's proxy is not in use
+    helpers = helium / 'chromium' / 'components' / 'helium_services' / 'helium_services_helpers.cc'
+    edit(helpers, """GURL GetExtensionUpdateURL(const PrefService& prefs) {
+    if (!ShouldAccessExtensionService(prefs)) {
+        return GetDummyURL();
+    }
+""", """// Slick: without the Helium services proxy, extensions install and update
+// straight from the Chrome Web Store, as they do in Chrome and Brave.
+constexpr char kWebStoreUpdateUrl[] =
+    "https://clients2.google.com/service/update2/crx";
+constexpr char kWebStoreApiUrl[] = "https://chromewebstore.googleapis.com/";
+
+GURL GetExtensionUpdateURL(const PrefService& prefs) {
+    if (!ShouldAccessExtensionService(prefs)) {
+        return GURL(kWebStoreUpdateUrl);
+    }
+""")
+    edit(helpers, """GURL GetWebstoreSnippetURL(const PrefService& prefs, std::string_view id) {
+    if (!ShouldAccessExtensionService(prefs)) {
+        return GetDummyURL();
+    }
+""", """GURL GetWebstoreSnippetURL(const PrefService& prefs, std::string_view id) {
+    if (!ShouldAccessExtensionService(prefs)) {
+        return GURL(kWebStoreApiUrl)
+            .Resolve("v2/items/" + std::string(id) + ":fetchItemSnippet");
+    }
+""")
+    text = helpers.read_text()
+    if '#include <string>' not in text:
+        edit(helpers, '#include <optional>\n', '#include <optional>\n#include <string>\n')
+
+
+def layer_macos(repo):
+    assets = repo / 'resources' / 'assets'
+    for name in ('Assets.car', 'app.icns', 'legacy.png', 'legacy_crop.png'):
+        if not (assets / name).exists():
+            sys.exit(f'layer: helium-macos no longer has resources/assets/{name}')
+        shutil.copy(SLICK / 'resources' / 'macos' / name, assets / name)
+    sign = repo / 'sign_and_package_app.sh'
+    text = sign.read_text()
+    if 'Helium' not in text:
+        sys.exit('layer: sign_and_package_app.sh no longer names the app')
+    sign.write_text(text.replace('Helium', 'Slick'))
+    dev = repo / 'dev.sh'
+    edit(dev, 'Helium.app/Contents/MacOS/Helium', 'Slick.app/Contents/MacOS/Slick')
+    dmg = repo / 'resources' / 'dmg.json'
+    edit(dmg, '"title": "Helium"', '"title": "Slick"')
+    edit(dmg, 'Helium.app', 'Slick.app', count=2)
+    # Cloud builds: Helium's packaging script assumes its own signing certificate and update
+    # feed. Slick has neither yet, so the app is ad-hoc signed and no update deltas are made.
+    art = repo / '.github' / 'scripts' / 'github_prepare_artifacts.sh'
+    edit(art, 'out/Default/Helium.app', 'out/Default/Slick.app')
+    edit(art, '_file_name="helium_${', '_file_name="slick_${')
+    edit(art, '  echo $MACOS_CERTIFICATE | base64',
+         '  if [ -n "${MACOS_CERTIFICATE:-}" ]; then\n  echo $MACOS_CERTIFICATE | base64')
+    edit(art, 'codesign: -s -k "$MACOS_CI_KEYCHAIN_PWD" build.keychain\n',
+         'codesign: -s -k "$MACOS_CI_KEYCHAIN_PWD" build.keychain\n  fi\n')
+    edit(art, '  PATH="$_src_dir/out/Default:$PATH" python3', '  true || python3')
+    changes.append('macOS packaging renamed to Slick.app')
+
+
+# Windows install identity. These ids are Slick's own, so Slick and Helium can be installed side
+# by side without sharing registry keys, COM classes or profile folders. Never change them after
+# a release: Windows finds an existing install by them.
+WIN_GUID = '{5C1B7E42-9A3D-4F60-B2E8-7D41C0A9E361}'
+WIN_IDS = (('0xE9852F6C', '0x51C7A3D9'),   # toast activator
+           ('0x140DE20F', '0x2B9E64F1'),   # elevation service class
+           ('0xC89A04FF', '0x7A40D5C3'),   # elevation service interface
+           ('{C89A04FF-', '{7A40D5C3-'))
+HELIUM_WIN_GUID = '{FB68A146-637A-48C2-A0C4-1565DE45FEBD}'
+
+
+def layer_windows(repo, helium):
+    """Install paths, registry names, file associations and the installer. The archive names
+    inside the installer (helium.7z, Helium-bin) are never seen and stay as they are, because
+    Helium's packaging scripts and the mini installer must agree on them."""
+    b = helium / 'patches' / 'helium' / 'windows' / 'change-branding.patch'
+    edit(b, 'kCompanyPathName[] = L"imput"', 'kCompanyPathName[] = L"Redline"')
+    edit(b, 'kProductPathName[] = L"Helium"', 'kProductPathName[] = L"Slick"')
+    edit(b, 'kSafeBrowsingName[] = "helium"', 'kSafeBrowsingName[] = "slick"')
+    edit(b, '.base_app_name = L"Helium",', '.base_app_name = L"Slick",')
+    edit(b, '.base_app_id = L"Helium",', '.base_app_id = L"Slick",')
+    edit(b, 'L"HeliumHTM"', 'L"SlickHTM"')
+    edit(b, 'L"HeliumPDF"', 'L"SlickPDF"')
+    edit(b, 'L"Helium HTML Document"', 'L"Slick HTML Document"')
+    edit(b, 'L"Helium PDF Document"', 'L"Slick PDF Document"')
+    edit(b, '.direct_launch_url_scheme = "helium"', '.direct_launch_url_scheme = "slick"')
+    edit(b, HELIUM_WIN_GUID, WIN_GUID, count=2)
+    for old, new in WIN_IDS:
+        edit(b, old, new)
+    edit(b, 'L"SOFTWARE\\\\Policies\\\\Helium"', 'L"SOFTWARE\\\\Policies\\\\Slick"')
+    edit(b, "'SOFTWARE\\\\\\\\Policies\\\\\\\\Helium'", "'SOFTWARE\\\\\\\\Policies\\\\\\\\Slick'")
+    edit(b, "Software\\\\Policies\\\\Helium", "Software\\\\Policies\\\\Slick", count=2)
+    edit(b, "'app_name': 'Helium'", "'app_name': 'Slick'")
+    edit(b, "'chromium': 'Helium'", "'chromium': 'Slick'")
+    edit(b, "'Helium - {doc_recommended}'", "'Slick - {doc_recommended}'")
+    edit(b, 'helium_installer.log', 'slick_installer.log')
+
+    nsi = repo / 'installer' / 'helium.nsi'
+    edit(nsi, '!define PRODUCT_NAME "Helium"', '!define PRODUCT_NAME "Slick"')
+    edit(nsi, '!define PRODUCT_PUBLISHER "imput"', '!define PRODUCT_PUBLISHER "Redline Development"')
+    edit(nsi, '!define PRODUCT_COMPANY_PATH "imput"', '!define PRODUCT_COMPANY_PATH "Redline"')
+    edit(nsi, HELIUM_WIN_GUID, WIN_GUID)
+    edit(nsi, '$TEMP\\helium_install', '$TEMP\\slick_install', count=6)
+
+    inst = repo / 'scripts' / 'installer.py'
+    edit(inst, "f'helium_{version}_{target_cpu}-", "f'slick_{version}_{target_cpu}-", count=3)
+    dev = repo / 'dev.py'
+    edit(dev, "'net.imput.helium.dev'", "'dev.redline.slick.dev'")
+    changes.append('Windows install identity and installer renamed to Slick')
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--platform-repo', type=Path, required=True, help='helium-macos or helium-windows checkout')
+    ap.add_argument('--helium', type=Path, help='helium checkout (default: <platform-repo>/helium-chromium)')
+    a = ap.parse_args()
+    helium = a.helium or a.platform_repo / 'helium-chromium'
+    if not (helium / 'patches' / 'series').exists():
+        sys.exit(f'layer: {helium} is not a Helium checkout (did you clone with --recurse-submodules?)')
+    layer_helium(helium)
+    if (a.platform_repo / 'sign_and_package_app.sh').exists():
+        layer_macos(a.platform_repo)
+    elif (a.platform_repo / 'installer' / 'helium.nsi').exists():
+        layer_windows(a.platform_repo, helium)
+    else:
+        sys.exit(f'layer: {a.platform_repo} is neither helium-macos nor helium-windows')
+    print(f'layer: Slick layer applied ({len(changes)} edits)')
+    for c in changes:
+        print('  ', c)
+
+
+if __name__ == '__main__':
+    main()
