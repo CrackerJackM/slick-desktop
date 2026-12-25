@@ -72,10 +72,10 @@ WORD = re.compile(r'\bHelium(?![\w])')
 
 
 def rename(text):
-    text = KEEP.sub('Helium\x00', text)
+    text = KEEP.sub('\x00KEEP\x00', text)
     text = WORD.sub('Slick', text)
     text = text.replace('helium://', 'slick://')
-    return text.replace('Helium\x00', 'Helium')
+    return text.replace('\x00KEEP\x00', 'Helium')
 
 
 def rename_file(path):
