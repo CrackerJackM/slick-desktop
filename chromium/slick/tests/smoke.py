@@ -1,7 +1,7 @@
 """Drives a built Slick on a throwaway machine and saves screenshots.
 usage: smoke.py <path to the browser> <output folder>
 Never run it against a browser profile you care about; it makes its own."""
-import json, os, subprocess, sys, tempfile, time, traceback, urllib.request
+import json, os, re, subprocess, sys, tempfile, time, traceback, urllib.request
 import mss, mss.tools, psutil
 from playwright.sync_api import sync_playwright
 
@@ -57,7 +57,16 @@ with sync_playwright() as p:
     def _(): return [pg.url for pg in ctx.pages]
 
     @step('02_new_tab')
-    def _(): return tab('chrome://newtab/').evaluate("() => ({dark: matchMedia('(prefers-color-scheme: dark)').matches, bg: getComputedStyle(document.querySelector('ntp-app').shadowRoot.querySelector('#backgroundImageContainer')).backgroundImage})")
+    def _(): return tab('chrome://newtab/').evaluate("""async () => {
+      const c = document.querySelector('ntp-app').shadowRoot.querySelector('#backgroundImageContainer');
+      const cs = getComputedStyle(c), url = 'chrome://new-tab-page/slick_background_2.jpg';
+      const img = await new Promise(r => { const i = new Image(); i.onload = () => r(i.naturalWidth); i.onerror = () => r('error'); i.src = url; });
+      const chain = []; for (let e = c.parentNode; e; e = e.parentNode || e.host) if (e.nodeType == 1) { const s = getComputedStyle(e);
+        chain.push([e.tagName, e.id, s.backgroundColor, s.zIndex, s.position, s.isolation, s.display, s.transform, s.containerType].join(' ')); }
+      const b = c.getBoundingClientRect();
+      return { dark: matchMedia('(prefers-color-scheme: dark)').matches, bg: cs.backgroundImage, display: cs.display, visibility: cs.visibility,
+        opacity: cs.opacity, z: cs.zIndex, hidden: c.hidden, box: [b.x, b.y, b.width, b.height], img, chain };
+    }""")
 
     @step('03_settings_appearance')
     def _():
@@ -79,7 +88,7 @@ with sync_playwright() as p:
     def _(): tab('chrome://settings/performance')
 
     @step('06_article_before')
-    def _(): tab('https://www.gnu.org/philosophy/free-sw.html')
+    def _(): tab('https://www.nasa.gov/history/50-years-ago-apollo-11-one-year-later/')
 
     @step('07_reader_view')
     def _():
@@ -105,7 +114,7 @@ with sync_playwright() as p:
         pg = tab('https://chromewebstore.google.com/detail/dark-reader/' + EXT, 8)
         shot('09_store_page')
         for f in pg.frames:  # Google's "Switch to Chrome?" popup covers the button
-            try: f.get_by_text('No thanks').first.click(timeout=2000); break
+            try: f.get_by_text(re.compile(r"^(No thanks|Don.t use Chrome|Not now|Dismiss)$")).first.click(timeout=2000); break
             except Exception: pass
         time.sleep(2)
         pg.get_by_role('button', name='Add to').first.click(timeout=15000)
