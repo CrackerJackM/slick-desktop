@@ -5,6 +5,7 @@ on:
     inputs:
       run_id: { description: Run that made the installer, required: true }
       see_through: { description: Preview the background fix on an older build, default: '' }
+      only: { description: Run only steps whose name matches this, default: '' }
       os: { description: windows or mac, default: windows }
 permissions:
   contents: read
@@ -13,7 +14,7 @@ jobs:
   smoke:
     runs-on: ${{ inputs.os == 'mac' && 'macos-latest' || 'windows-latest' }}
     timeout-minutes: 30
-    env: { GH_TOKEN: "${{ github.token }}", RUN_ID: "${{ inputs.run_id }}", SEE_THROUGH: "${{ inputs.see_through }}" }
+    env: { GH_TOKEN: "${{ github.token }}", RUN_ID: "${{ inputs.run_id }}", SEE_THROUGH: "${{ inputs.see_through }}", ONLY: "${{ inputs.only }}" }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }

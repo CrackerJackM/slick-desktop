@@ -19,6 +19,7 @@ def shot(name):
 
 def step(name):
     def wrap(fn):
+        if not re.search(os.environ.get('ONLY') or '.', name): return
         try:
             results[name] = fn() or 'ok'
         except Exception as e:
@@ -116,10 +117,12 @@ with sync_playwright() as p:
         import pyautogui
         pg = tab('https://chromewebstore.google.com/detail/dark-reader/' + EXT, 8)
         shot('09_store_page')
-        # Google's "use Chrome" popup and the sticky header cover the button on small screens.
-        pg.evaluate("document.querySelectorAll('iframe[name=callout]').forEach(f => f.remove())")
-        pg.get_by_role('button', name='Add to').first.evaluate("b => b.scrollIntoView({block: 'center'})"); time.sleep(1)
-        pg.get_by_role('button', name='Add to').first.click(timeout=15000)
+        # Google's "use Chrome" popup covers the button, so clear it away first.
+        pg.evaluate("document.querySelectorAll('iframe[name=callout]').forEach(f => (f.parentElement || f).remove())")
+        pg.evaluate("scrollTo(0, 0)"); time.sleep(1)
+        add = pg.get_by_role('button', name='Add to').first
+        box = add.bounding_box(); print('button', add.inner_text(), box, 'disabled:', add.is_disabled()); shot('09_store_ready')
+        pg.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
         time.sleep(8); shot('09_store_prompt')
         # The prompt focuses Cancel, so move to the Add button.
         pyautogui.press('left' if MAC else 'tab'); time.sleep(1); shot('09_store_prompt_focus')
