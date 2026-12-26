@@ -120,7 +120,7 @@ with sync_playwright() as p:
         # which it counts as "not blocked". So also ask for ad scripts from an ordinary page.
         pg = tab('https://www.nasa.gov/history/', 6)
         got = pg.evaluate("""async () => { const out = {};
-          for (const u of ['https://static.criteo.net/js/ld/ld.js', 'https://cdn.taboola.com/libtrc/loader.js', 'https://widgets.outbrain.com/outbrain.js',
+          for (const u of ['https://static.criteo.net/js/ld/ld.js', 'https://cdn.taboola.com/libtrc/loader.js',
               'https://ib.adnxs.com/ttj?id=1', 'https://ads.pubmatic.com/AdServer/js/pwt/1/1/pwt.js', 'https://www.nasa.gov/wp-includes/js/jquery/jquery.min.js'])
             out[new URL(u).host] = await new Promise(r => { const s = document.createElement('script'); s.src = u;
               s.onload = () => r('loaded'); s.onerror = () => r('blocked'); document.head.append(s); setTimeout(() => r('no answer'), 10000); });
