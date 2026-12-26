@@ -121,6 +121,11 @@ with sync_playwright() as p:
         pg.evaluate("document.querySelectorAll('iframe[name=callout]').forEach(f => (f.parentElement || f).remove())")
         pg.evaluate("scrollTo(0, 0)"); time.sleep(1)
         add = pg.get_by_role('button', name='Add to').first
+        print('brand', pg.evaluate("""async () => { const src = await (await fetch(location.href)).text(), i = src.indexOf('Helium');
+          return JSON.stringify({ ua: await navigator.userAgentData.getHighEntropyValues(['fullVersionList', 'formFactors']), page: i < 0 ? 'not in page source' : src.slice(i - 150, i + 150),
+            scripts: [...document.scripts].filter(x => x.text.includes('Helium')).map(x => { const k = x.text.indexOf('Helium'); return x.text.slice(k - 150, k + 150) }), chrome: Object.keys(window.chrome || {}) }) }"""))
+        # The test tool redirects downloads, and an extension install is a download. Undo that.
+        b.new_browser_cdp_session().send('Browser.setDownloadBehavior', {'behavior': 'default'})
         box = add.bounding_box(); print('button', add.inner_text(), box, 'disabled:', add.is_disabled()); shot('09_store_ready')
         pg.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
         time.sleep(8); shot('09_store_prompt')
