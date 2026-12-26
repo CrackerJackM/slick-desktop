@@ -68,6 +68,20 @@ with sync_playwright() as p:
         opacity: cs.opacity, z: cs.zIndex, hidden: c.hidden, box: [b.x, b.y, b.width, b.height], img, chain };
     }""")
 
+    @step('02_background_experiments')
+    def _():
+        pg = tab('chrome://newtab/', 3); sizes = {}
+        def look(name, js):
+            pg.evaluate("js => { window.c = document.querySelector('ntp-app').shadowRoot.querySelector('#backgroundImageContainer'); " + js + " }", None) if js else None
+            time.sleep(1.5); f = os.path.join(out, 'bg_' + name + '.png'); shot('bg_' + name); sizes[name] = os.path.getsize(f)
+        look('as_built', '')
+        look('no_iframe', "document.querySelector('#backgroundImage').style.display = 'none';")
+        look('body_clear', "document.body.style.background = 'none'; document.documentElement.style.background = '#15181e';")
+        look('z_zero', "c.style.zIndex = 0;")
+        look('direct_url', "c.style.background = 'url(chrome://new-tab-page/slick_background_2.jpg) center / cover no-repeat';")
+        look('plain_red', "c.style.background = 'red';")
+        return sizes
+
     @step('03_settings_appearance')
     def _():
         pg = tab('chrome://settings/appearance')
@@ -88,7 +102,7 @@ with sync_playwright() as p:
     def _(): tab('chrome://settings/performance')
 
     @step('06_article_before')
-    def _(): tab('https://www.nasa.gov/history/50-years-ago-apollo-11-one-year-later/')
+    def _(): tab('https://www.nasa.gov/history/')
 
     @step('07_reader_view')
     def _():
@@ -113,10 +127,9 @@ with sync_playwright() as p:
         import pyautogui
         pg = tab('https://chromewebstore.google.com/detail/dark-reader/' + EXT, 8)
         shot('09_store_page')
-        for f in pg.frames:  # Google's "Switch to Chrome?" popup covers the button
-            try: f.get_by_text(re.compile(r"^(No thanks|Don.t use Chrome|Not now|Dismiss)$")).first.click(timeout=2000); break
-            except Exception: pass
-        time.sleep(2)
+        # Google's "use Chrome" popup and the sticky header cover the button on small screens.
+        pg.evaluate("document.querySelectorAll('iframe[name=callout]').forEach(f => f.remove())")
+        pg.get_by_role('button', name='Add to').first.evaluate("b => b.scrollIntoView({block: 'center'})"); time.sleep(1)
         pg.get_by_role('button', name='Add to').first.click(timeout=15000)
         time.sleep(8); shot('09_store_prompt')
         # The prompt focuses Cancel, so move to the Add button.
