@@ -1,0 +1,52 @@
+name: Test a finished build
+# Installs a finished build on a clean GitHub machine, clicks through it and saves screenshots.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id: { description: Run that made the installer, required: true }
+      os: { description: windows or mac, default: windows }
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    runs-on: ${{ inputs.os == 'mac' && 'macos-latest' || 'windows-latest' }}
+    timeout-minutes: 30
+    env: { GH_TOKEN: "${{ github.token }}", RUN_ID: "${{ inputs.run_id }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: python3 -m pip install --quiet playwright mss pyautogui || python3 -m pip install --quiet --break-system-packages playwright mss pyautogui
+        shell: bash
+      - name: Install Slick (Windows)
+        if: inputs.os != 'mac'
+        shell: pwsh
+        run: |
+          gh run download $env:RUN_ID -R $env:GITHUB_REPOSITORY -n slick-windows-x64 -D build
+          $i = Get-ChildItem build -Filter '*x64-installer.exe' | Select-Object -First 1
+          $p = Start-Process $i.FullName -ArgumentList '/S' -PassThru
+          if (-not $p.WaitForExit(240000)) { "installer still open after 4 minutes" }
+          Start-Sleep 5
+          Get-Process | Where-Object { $_.Path -like '*Slick*' } | Stop-Process -Force
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Redline", "$env:ProgramFiles\Redline" -Recurse -Filter chrome.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { "Installer left no browser"; exit 1 }
+          "Installed at $($exe.FullName)"
+          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter '*lick*' | Select-Object FullName
+          "EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+      - name: Install Slick (Mac)
+        if: inputs.os == 'mac'
+        shell: bash
+        run: |
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -D build
+          dmg=$(find build -name '*.dmg' | head -1)
+          hdiutil attach -nobrowse -mountpoint /tmp/slickdmg "$dmg"
+          cp -R /tmp/slickdmg/*.app /Applications/
+          app=$(ls -d /Applications/Slick*.app | head -1)
+          xattr -dr com.apple.quarantine "$app"
+          echo "EXE=$app/Contents/MacOS/$(defaults read "$app/Contents/Info" CFBundleExecutable)" >> "$GITHUB_ENV"
+      - name: Click through it
+        shell: bash
+        run: python3 -X utf8 chromium/slick/tests/smoke.py "$EXE" shots
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "smoke-${{ inputs.os }}", path: shots/ }

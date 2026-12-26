@@ -1,0 +1,28 @@
+name: Resume a build GitHub dropped
+# GitHub sometimes has no Mac free and drops the next slice of a build. The half-built tree is
+# saved, so this starts the dropped slice again. Builds that failed for any other reason, or that
+# a person cancelled, are left alone.
+on:
+  workflow_run:
+    workflows: [Build Slick for Mac, Build Slick for Windows]
+    types: [completed]
+permissions:
+  actions: write
+  checks: read
+jobs:
+  resume:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 12
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - run: |
+          dropped=
+          for job in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=100" \
+              -q '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | .id'); do
+            if gh api "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" -q '.[].message' | grep -q "not acquired by Runner"; then dropped=1; fi
+          done
+          [ -n "$dropped" ] || { echo "Not a dropped slice; leaving it alone."; exit 0; }
+          sleep 600
+          gh run rerun "$RUN" -R "$GITHUB_REPOSITORY" --failed
