@@ -4,6 +4,7 @@ on:
   workflow_call:
     inputs:
       resume: { required: true, type: boolean }
+      base_run: { required: false, type: string, default: '' }
     outputs:
       finished:
         value: ${{ jobs.stage.outputs.finished }}
@@ -11,6 +12,7 @@ on:
         value: ${{ jobs.stage.outputs.packaged }}
 permissions:
   contents: read
+  actions: read
 jobs:
   stage:
     runs-on: windows-2025
@@ -53,6 +55,39 @@ jobs:
           Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table Name, @{n='UsedGB';e={[int]($_.Used/1GB)}}, @{n='FreeGB';e={[int]($_.Free/1GB)}}
           exit 0
       - uses: ./.github/actions/prepare-environment
+      # Starting from an earlier build: prepare today's sources on the empty second drive, unpack
+      # the earlier tree where the build expects it, then copy over only the files that differ.
+      - name: Prepare today's sources
+        if: inputs.base_run != ''
+        shell: pwsh
+        working-directory: C:\helium-windows
+        run: |
+          python -m pip install requests Pillow
+          New-Item -ItemType Directory D:\fresh | Out-Null
+          cmd /c mklink /J build D:\fresh
+          python -c "import sys; sys.argv = ['build.py']; import build; build.prepare_source(build.parse_args())"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmd /c rmdir build
+          New-Item -ItemType Directory build | Out-Null
+          if (-not (Test-Path D:\fresh\src\BUILD.gn)) { throw 'the fresh sources are not where they should be' }
+      - name: Download the earlier build
+        if: inputs.base_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: build-artifact-x86_64
+          path: D:\base
+          run-id: ${{ inputs.base_run }}
+          github-token: ${{ github.token }}
+      - name: Bring the earlier build up to date
+        if: inputs.base_run != ''
+        shell: pwsh
+        working-directory: C:\helium-windows
+        run: |
+          7z x D:\base\artifacts.zip -oC:\helium-windows\build -y | Select-Object -Last 8
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python $env:GITHUB_WORKSPACE\_slick\chromium\slick\devutils\refresh_tree.py D:\fresh\src build\src helium-chromium\flags.gn flags.windows.gn
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-PSDrive C, D | Format-Table Name, @{n='FreeGB';e={[int]($_.Free/1GB)}}
       - uses: ./.github/actions/stage
         id: stage
         with:
@@ -73,4 +108,23 @@ jobs:
           name: slick-windows-x64
           path: C:\helium-windows\build\slick_*
           if-no-files-found: error
+          compression-level: 0
+      # Lets a later build start from this one instead of from nothing.
+      - name: Pack the compiled files
+        if: steps.stage.outputs.package_here == 'true'
+        id: pack
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          7z a -tzip D:\artifacts.zip C:\helium-windows\build\src -mx=3 -mtc=on | Select-Object -Last 5
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Save the compiled files
+        if: steps.pack.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-artifact-x86_64
+          path: D:\artifacts.zip
+          overwrite: true
+          retention-days: 21
           compression-level: 0

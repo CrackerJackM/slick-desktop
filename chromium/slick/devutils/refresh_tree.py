@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+# Copyright 2026 Redline Development
+# Use of this source code is governed by the GPL-3.0 license that can be
+# found in the LICENSE file.
+"""Brings an already compiled source tree up to date, so only what changed is compiled again.
+
+    refresh_tree.py FRESH COMPILED FLAGS_FILE...
+
+FRESH is a newly prepared source tree that was never compiled. COMPILED is the tree saved by an
+earlier build. Files that differ are copied over with today's date; the rest keep theirs, which
+is how the build tool knows it can keep their results. Files that only exist in COMPILED stay.
+
+Compiler flags are not updated, because nearly everything depends on them. If they changed, this
+stops and a full build is needed.
+"""
+import os
+import re
+import shutil
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+
+def flags(text):
+    return {re.sub(r'\s+', '', line) for line in text.splitlines()
+            if line.strip() and not line.lstrip().startswith('#')}
+
+
+def same(a, b):
+    if a.is_symlink() or b.is_symlink():
+        return a.is_symlink() and b.is_symlink() and os.readlink(a) == os.readlink(b)
+    if not b.is_file() or a.stat().st_size != b.stat().st_size:
+        return False
+    with open(a, 'rb') as x, open(b, 'rb') as y:
+        while True:
+            one, two = x.read(1 << 20), y.read(1 << 20)
+            if one != two:
+                return False
+            if not one:
+                return True
+
+
+def main():
+    fresh, old = Path(sys.argv[1]), Path(sys.argv[2])
+    if not (fresh / 'BUILD.gn').is_file():
+        sys.exit(f'refresh: {fresh} is not a source tree')
+    args = old / 'out' / 'Default' / 'args.gn'
+    if not args.is_file():
+        sys.exit(f'refresh: {old} was never configured')
+    missing = set().union(*(flags(Path(f).read_text(encoding='utf-8')) for f in sys.argv[3:])) \
+        - flags(args.read_text(encoding='utf-8'))
+    if missing:
+        sys.exit('refresh: the compiler flags changed, so run a full build. New: ' + ', '.join(sorted(missing)))
+
+    def folder(where):
+        changed, rel = [], Path(where).relative_to(fresh)
+        for entry in os.scandir(where):
+            if entry.is_dir(follow_symlinks=False):
+                continue
+            new, target = Path(entry.path), old / rel / entry.name
+            if same(new, target):
+                continue
+            if target.is_symlink() or target.exists():
+                target.unlink()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(new, target, follow_symlinks=False)
+            changed.append(str(rel / entry.name))
+        return changed
+
+    folders = []
+    for where, dirs, _ in os.walk(fresh):
+        if Path(where) == fresh:
+            dirs[:] = [d for d in dirs if d != 'out']
+        dirs[:] = [d for d in dirs if d not in ('.git', '__pycache__')]
+        folders.append(where)
+    with ThreadPoolExecutor(8) as pool:
+        changed = sorted(f for found in pool.map(folder, folders) for f in found)
+    print(f'refresh: {len(changed)} files updated')
+    print('\n'.join('  ' + f for f in changed[:400]))
+
+
+if __name__ == '__main__':
+    main()

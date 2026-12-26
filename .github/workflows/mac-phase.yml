@@ -6,11 +6,13 @@ on:
     inputs:
       arch: { required: true, type: string }
       mode: { required: true, type: string }   # resources, first or resume
+      base_run: { required: false, type: string, default: '' }
     outputs:
       status:
         value: ${{ jobs.phase.outputs.status }}
 permissions:
   contents: read
+  actions: read
 defaults:
   run:
     shell: bash
@@ -58,12 +60,36 @@ jobs:
         with:
           name: helium_macos_resources_${{ inputs.arch }}
       - name: Unpack sources and configure
-        if: inputs.mode == 'first'
+        if: inputs.mode == 'first' && inputs.base_run == ''
         run: |
           set -o pipefail
           ./github_unpack_resources.sh
           source ./devutils/shared.sh
           configure_build '${{ inputs.arch }}' ci | tee -a github_actions_build_${{ inputs.arch }}.log
+      # Starting from an earlier build: put the earlier tree where the build expects it, then copy
+      # over only the files that differ from today's sources.
+      - name: Unpack today's sources
+        if: inputs.mode == 'first' && inputs.base_run != ''
+        run: |
+          ./github_unpack_resources.sh
+          mv build/src fresh_src
+      - name: Download the earlier build
+        if: inputs.mode == 'first' && inputs.base_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: github_build_artifact_${{ inputs.arch }}
+          path: base
+          run-id: ${{ inputs.base_run }}
+          github-token: ${{ github.token }}
+      - name: Bring the earlier build up to date
+        if: inputs.mode == 'first' && inputs.base_run != ''
+        run: |
+          (cd base && sha256sum -c sums.txt)
+          tar -C build -xf base/build_src.tar.zst
+          rm -rf base
+          python3 _slick/chromium/slick/devutils/refresh_tree.py fresh_src build/src helium-chromium/flags.gn flags.macos.gn
+          rm -rf fresh_src
+          df -h /
       - name: Get previous logs
         if: inputs.mode == 'resume'
         uses: actions/download-artifact@v4

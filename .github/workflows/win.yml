@@ -3,12 +3,19 @@ name: Build Slick for Windows
 # slick-windows-x64. It is not code signed yet, so Windows SmartScreen will warn on first run.
 on:
   workflow_dispatch:
+    inputs:
+      base_run:
+        description: >-
+          Optional. The number of an earlier run whose compiled files to start from, so only what
+          changed is compiled. Leave empty for a full build. Its saved files must not have expired.
+        default: ''
 permissions:
   contents: read
+  actions: read
 jobs:
   stage_01:
     uses: ./.github/workflows/win-stage.yml
-    with: { resume: false }
+    with: { resume: false, base_run: "${{ inputs.base_run }}" }
   stage_02:
     needs: stage_01
     if: needs.stage_01.outputs.finished == 'false'

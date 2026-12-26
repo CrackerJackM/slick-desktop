@@ -7,8 +7,14 @@ on:
       arch:
         description: arm64 for Apple silicon, x86_64 for Intel
         default: arm64
+      base_run:
+        description: >-
+          Optional. The number of an earlier run whose compiled files to start from, so only what
+          changed is compiled. Leave empty for a full build. Its saved files must not have expired.
+        default: ''
 permissions:
   contents: read
+  actions: read
 jobs:
   resources:
     uses: ./.github/workflows/mac-phase.yml
@@ -16,7 +22,7 @@ jobs:
   build_01:
     needs: resources
     uses: ./.github/workflows/mac-phase.yml
-    with: { arch: "${{ inputs.arch }}", mode: first }
+    with: { arch: "${{ inputs.arch }}", mode: first, base_run: "${{ inputs.base_run }}" }
   build_02:
     needs: build_01
     if: needs.build_01.outputs.status == 'running'
