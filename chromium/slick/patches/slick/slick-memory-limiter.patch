@@ -170,10 +170,10 @@ index a86ae1b..c09698d 100644
    protected accessor numericCheckedValue_: MemorySaverModeState =
 diff --git a/chrome/browser/slick/slick_memory_limiter.cc b/chrome/browser/slick/slick_memory_limiter.cc
 new file mode 100644
-index 0000000..4a92c34
+index 0000000..48693b1
 --- /dev/null
 +++ b/chrome/browser/slick/slick_memory_limiter.cc
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,118 @@
 +// Copyright 2026 Redline Development
 +// Use of this source code is governed by the GPL-3.0 license that can be
 +// found in the LICENSE file.
@@ -188,7 +188,10 @@ index 0000000..4a92c34
 +#include "base/process/process_handle.h"
 +#include "base/time/time.h"
 +#include "chrome/browser/browser_process.h"
-+#include "chrome/browser/resource_coordinator/tab_manager.h"
++#include "chrome/browser/performance_manager/policies/page_discarding_helper.h"
++#include "chrome/browser/resource_coordinator/lifecycle_unit_state.mojom-shared.h"
++#include "components/performance_manager/public/graph/graph.h"
++#include "components/performance_manager/public/performance_manager.h"
 +#include "components/prefs/pref_registry_simple.h"
 +#include "components/prefs/pref_service.h"
 +#include "services/resource_coordinator/public/cpp/memory_instrumentation/memory_instrumentation.h"
@@ -277,8 +280,14 @@ index 0000000..4a92c34
 +  // Over the limit: put the least important background tab to sleep. The
 +  // next check runs after the memory has been returned, so tabs go one at a
 +  // time and only as many as needed.
-+  if (auto* tab_manager = g_browser_process->GetTabManager()) {
-+    tab_manager->DiscardTabByExtension(nullptr);
++  // URGENT keeps Chromium's protections: tabs that are in front, pinned,
++  // playing sound, in a call or holding a half-filled form stay awake.
++  // Recently used background tabs may go, or a small limit would do nothing.
++  if (performance_manager::PerformanceManager::IsAvailable()) {
++    performance_manager::policies::PageDiscardingHelper::GetFromGraph(
++        performance_manager::PerformanceManager::GetGraph())
++        ->DiscardAPage(::mojom::LifecycleUnitDiscardReason::URGENT,
++                       /*ignore_recent_visibility=*/true);
 +  }
 +}
 +

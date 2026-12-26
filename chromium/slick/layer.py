@@ -205,6 +205,13 @@ GURL GetExtensionUpdateURL(const PrefService& prefs) {
             .Resolve("v2/items/" + std::string(id) + ":fetchItemSnippet");
     }
 """)
+    # the store page: say Slick on the install button, and clear Google's newer "use Chrome" popup,
+    # which covers that button
+    store = helium / 'chromium' / 'components' / 'extstore_fixups' / 'chrome-webstore.js'
+    edit(store, "nodeValue.replace(CHROME_NAME_REGEX, 'Helium')", "nodeValue.replace(CHROME_NAME_REGEX, 'Slick')")
+    edit(store, "    document.querySelector(SWITCH_NAG_SELECTOR)?.remove();\n",
+         "    document.querySelector(SWITCH_NAG_SELECTOR)?.remove();\n"
+         "    document.querySelector('iframe[name=callout]')?.parentElement?.remove();\n")
     text = helpers.read_text()
     if '#include <string>' not in text:
         edit(helpers, '#include <optional>\n', '#include <optional>\n#include <string>\n')

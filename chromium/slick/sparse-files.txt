@@ -43,3 +43,9 @@ chrome/browser/resources/new_tab_page/app.css
 chrome/browser/resources/new_tab_page/app.ts
 chrome/browser/resources/new_tab_page/BUILD.gn
 chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
+
+# Extension installs and updates
+components/update_client/update_query_params.cc
+chrome/browser/extensions/updater/extension_updater.cc
+extensions/browser/pending_extension_manager.cc
+extensions/browser/updater/extension_downloader.cc

@@ -1,0 +1,59 @@
+--- a/chrome/browser/extensions/updater/extension_updater.cc
++++ b/chrome/browser/extensions/updater/extension_updater.cc
+@@ -812,6 +812,13 @@ bool ExtensionUpdater::CanUseUpdateService(
+     return false;
+   }
+ 
++  // Slick: UpdateService speaks the protocol of Helium's proxy. Without the
++  // proxy, updates come straight from the Chrome Web Store, whose address
++  // speaks the older protocol that ExtensionDownloader uses.
++  if (!helium::ShouldAccessExtensionService(*prefs_)) {
++    return false;
++  }
++
+   // UpdateService can only update extensions from the store, which are
+   // checked through Helium services. update_client only talks HTTPS, so
+   // services on an http loopback origin stay with ExtensionDownloader.
+--- a/components/update_client/update_query_params.cc
++++ b/components/update_client/update_query_params.cc
+@@ -87,7 +87,11 @@ UpdateQueryParamsDelegate* g_delegate = nullptr;
+ // static
+ std::string UpdateQueryParams::Get(ProdId prod) {
+   if (prod == CRX_DUMMY) {
+-    return "os=win&arch=x64&prod=chromecrx&acceptformat=crx3,puff";
++    // Slick: Google's store answers with nothing when the browser version is
++    // missing. Helium's proxy adds it on the server; Slick asks Google directly.
++    return absl::StrFormat(
++        "os=win&arch=x64&prod=chromecrx%s&acceptformat=crx3,puff",
++        g_delegate ? g_delegate->GetExtraParams() : "");
+   }
+ 
+   return absl::StrFormat("os=%s&arch=%s&prod=%s%s&acceptformat=crx3,puff", kOs,
+--- a/extensions/browser/pending_extension_manager.cc
++++ b/extensions/browser/pending_extension_manager.cc
+@@ -236,7 +236,8 @@ std::list<std::string> PendingExtensionManager::GetPendingIdsForUpdateCheck() {
+       Profile* profile = Profile::FromBrowserContext(context_.get());
+       PrefService* prefs = profile->GetPrefs();
+ 
+-      if (prefs && helium::ShouldAccessExtensionService(*prefs)) {
++      // Slick: without Helium's proxy this is the Chrome Web Store itself.
++      if (prefs) {
+         it.second.OverrideURL(helium::GetExtensionUpdateURL(*prefs));
+       } else {
+         continue;
+--- a/extensions/browser/updater/extension_downloader.cc
++++ b/extensions/browser/updater/extension_downloader.cc
+@@ -1120,7 +1120,12 @@ void ExtensionDownloader::NotifyDelegateDownloadFinished(
+     // update manifest response.
+     is_webstore = std::ranges::any_of(
+         fetch_data->associated_tasks, [](const ExtensionDownloaderTask& task) {
+-          return extension_urls::IsWebstoreUpdateUrl(task.update_url);
++          // Slick: updates come straight from the Chrome Web Store, so hold
++          // them to the store's signature as Chrome does.
++          // The name is split because Helium's build rewrites whole Google
++          // addresses in this file.
++          return extension_urls::IsWebstoreUpdateUrl(task.update_url) ||
++                 task.update_url.host() == "clients2.goo" "gle.com";
+         });
+     allow_dev = extension_urls::GetWebstoreUpdateUrl() !=
+                 extension_urls::GetDefaultWebstoreUpdateUrl();
