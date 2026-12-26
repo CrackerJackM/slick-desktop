@@ -7,7 +7,7 @@ index 131cf29..67bb662 100644
        Show the zoom indicator in the address bar
      </message>
 +    <message name="IDS_SETTINGS_SLICK_FORCE_DARK_PAGES" desc="Label for the toggle that renders every website with a dark theme.">
-+      Force dark pages
++      Night Drive
 +    </message>
 +    <message name="IDS_SETTINGS_SLICK_FORCE_DARK_PAGES_DESCRIPTION" desc="Description for the toggle that renders every website with a dark theme.">
 +      Darken websites that have no dark mode of their own

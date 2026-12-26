@@ -125,6 +125,41 @@ def layer_helium(helium):
          "    (r'\\bHelium(?!\\w)', r'Slick'),\n")
     edit(utils, "    (r'((?:Google )?Chrom(e|ium))_unreplace', r'\\1'),\n",
          "    (r'((?:Google )?Chrom(e|ium)|Helium)_unreplace', r'\\1'),\n")
+    # Slick's names for tab groups, themes and the task manager. A translation is found by its
+    # English text, so each one is also filed under the new text. The old entry stays, because
+    # other messages may share it.
+    shutil.copy(SLICK / 'resources' / 'slick_feature_names.py', helium / 'utils')
+    edit(utils, 'import re\nimport sys\n', 'import copy\nimport re\nimport sys\n')
+    edit(utils, 'REPLACEMENT_REGEXES_STR = [', 'import slick_feature_names\n\nREPLACEMENT_REGEXES_STR = [')
+    edit(utils, """        if replace_grit_message(message):
+            new_fp = compute_fp(message)
+            if old_fp != new_fp:
+                fp_map[old_fp] = new_fp
+""", """        renamed = slick_feature_names.rename(message)
+        if replace_grit_message(message) or renamed:
+            new_fp = compute_fp(message)
+            if old_fp != new_fp:
+                fp_map[('also ' if renamed else '') + old_fp] = new_fp
+""")
+    edit(utils, """    for translation in xml_tree.findall('.//translation'):
+        assert translation.get('id')
+        changed |= replace_xtb_translation(translation, fp_map)
+        dedup_translations_in_place(translation, ids_seen)
+""", """    copies = []
+    for translation in xml_tree.findall('.//translation'):
+        assert translation.get('id')
+        renamed = fp_map.get('also ' + translation.get('id'))
+        changed |= replace_xtb_translation(translation, fp_map)
+        dedup_translations_in_place(translation, ids_seen)
+        if renamed:
+            copies.append((renamed, copy.deepcopy(translation)))
+    for new_id, translation in copies:
+        if new_id not in ids_seen:
+            translation.set('id', new_id)
+            ids_seen.add(new_id)
+            xml_tree.append(translation)
+            changed = True
+""")
     sub = helium / 'utils' / 'name_substitution.py'
     # Renaming rewrites each string file through an XML writer, which adds an <?xml ...?> line.
     # Helium's onboarding strings now get renamed too, and their own reader rejects that line.

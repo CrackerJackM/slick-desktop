@@ -7,10 +7,10 @@ index 67bb662..7d6d4d0 100644
        Speed
      </message>
 +    <message name="IDS_SETTINGS_SLICK_MEMORY_LIMIT_LABEL" desc="Label for the dropdown that sets a memory limit for the whole browser.">
-+      Memory limit
++      Governor
 +    </message>
 +    <message name="IDS_SETTINGS_SLICK_MEMORY_LIMIT_DESCRIPTION" desc="Description for the dropdown that sets a memory limit for the whole browser.">
-+      When the browser goes over this, background tabs are put to sleep one at a time. They reload when you click them. The tab you are using is never touched.
++      Limits how much memory Slick uses. When it goes over, background tabs are put to sleep one at a time. They reload when you click them. The tab you are using is never touched.
 +    </message>
 +    <message name="IDS_SETTINGS_SLICK_MEMORY_LIMIT_OFF" desc="Dropdown option that turns the browser memory limit off.">
 +      Off
