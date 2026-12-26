@@ -120,7 +120,6 @@ with sync_playwright() as p:
     @step('12_version')
     def _(): return tab('chrome://version/', 2).locator('body').inner_text()[:400]
 
-    set_pref(tab('chrome://settings/performance', 1), 'slick.memory_limit_mb', 300)
     spot = {}
     @step('09_store_page')
     def _():
@@ -147,10 +146,16 @@ def _():
         if os.path.isdir(home) and os.listdir(home): break
         time.sleep(1)
     shot('09_after_accept')
-    subprocess.Popen([exe, '--user-data-dir=' + profile, 'chrome://downloads/']); time.sleep(4); shot('09_downloads')
+    pyautogui.hotkey(*(('option', 'command', 'l') if MAC else ('ctrl', 'j'))); time.sleep(4); shot('09_downloads')
     temp = [os.path.join(d, f) for d, _, fs in os.walk(profile) for f in fs if f.endswith(('.crx', '.crdownload', '.tmp')) or 'Webstore' in d]
     assert os.path.isdir(home), 'not installed; leftovers: %s' % temp[:10]
     return {'installed': os.listdir(home)}
+
+with sync_playwright() as p:
+    b = p.chromium.connect_over_cdp('http://127.0.0.1:9333')
+    pg = b.contexts[0].new_page(); pg.goto('chrome://settings/performance'); time.sleep(1)
+    set_pref(pg, 'slick.memory_limit_mb', 300)
+    b.close()
 
 @step('13_memory_limit')
 def _():
