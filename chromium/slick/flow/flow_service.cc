@@ -312,7 +312,7 @@ void FlowService::Notify(const std::string& id,
   }
   message_center::Notification notification(
       message_center::NOTIFICATION_TYPE_SIMPLE, id, base::UTF8ToUTF16(title),
-      base::UTF8ToUTF16(message), ui::ImageModel(), u"Flow", GURL(),
+      base::UTF8ToUTF16(message), ui::ImageModel(), u"Quick Shift", GURL(),
       message_center::NotifierId(message_center::NotifierType::SYSTEM_COMPONENT,
                                  "slick.flow"),
       message_center::RichNotificationData(),

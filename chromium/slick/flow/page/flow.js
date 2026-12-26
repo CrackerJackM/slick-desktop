@@ -213,7 +213,7 @@ $('copy-code').addEventListener('click', async () => {
 });
 $('sure-no').addEventListener('click', () => $('sure').close());
 $('reset').addEventListener('click', () => ask('Start over?',
-  'This computer forgets its linked devices and Flow items. You then link your phone again.', 'Start over', () => tell('flowReset')));
+  'This computer forgets its linked devices and Quick Shift items. You then link your phone again.', 'Start over', () => tell('flowReset')));
 
 function sendText() {
   const text = $('text').value.trim();

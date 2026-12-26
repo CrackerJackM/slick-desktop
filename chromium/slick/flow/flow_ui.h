@@ -13,8 +13,8 @@
 
 namespace slick::flow {
 
-inline constexpr char kFlowHost[] = "flow";
-inline constexpr char kFlowUrl[] = "chrome://flow/";
+inline constexpr char kFlowHost[] = "quick-shift";
+inline constexpr char kFlowUrl[] = "chrome://quick-shift/";
 
 class FlowUI;
 

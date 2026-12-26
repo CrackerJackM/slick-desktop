@@ -19,8 +19,8 @@
          <message name="IDS_SHOW_DOWNLOADS" desc="The show downloads menu in the app menu">
            &amp;Downloads
          </message>
-+        <message name="IDS_SLICK_FLOW" desc="The menu item that opens Flow, the page for sending things between the user's phone and computer. Flow is a name.">
-+          &amp;Flow
++        <message name="IDS_SLICK_FLOW" desc="The menu item that opens Quick Shift, the page for sending things between the user's phone and computer. Quick Shift is a name.">
++          &amp;Quick Shift
 +        </message>
 +        <message name="IDS_SLICK_SEND_LINK" desc="The menu item that opens a list of the user's devices to send the link to">
 +          Send link to
@@ -35,8 +35,8 @@
          <message name="IDS_SHOW_DOWNLOADS" desc="In Title Case: The show downloads menu in the app menu">
            &amp;Downloads
          </message>
-+        <message name="IDS_SLICK_FLOW" desc="In Title Case: The menu item that opens Flow, the page for sending things between the user's phone and computer. Flow is a name.">
-+          &amp;Flow
++        <message name="IDS_SLICK_FLOW" desc="In Title Case: The menu item that opens Quick Shift, the page for sending things between the user's phone and computer. Quick Shift is a name.">
++          &amp;Quick Shift
 +        </message>
 +        <message name="IDS_SLICK_SEND_LINK" desc="In Title Case: The menu item that opens a list of the user's devices to send the link to">
 +          Send Link To
