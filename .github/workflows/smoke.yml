@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - run: python3 -m pip install --quiet playwright mss pyautogui || python3 -m pip install --quiet --break-system-packages playwright mss pyautogui
+      - run: python3 -m pip install --quiet playwright mss pyautogui psutil || python3 -m pip install --quiet --break-system-packages playwright mss pyautogui psutil
         shell: bash
       - name: Install Slick (Windows)
         if: inputs.os != 'mac'

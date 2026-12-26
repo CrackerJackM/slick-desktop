@@ -2,7 +2,7 @@
 usage: smoke.py <path to the browser> <output folder>
 Never run it against a browser profile you care about; it makes its own."""
 import json, os, subprocess, sys, tempfile, time, traceback, urllib.request
-import mss, mss.tools
+import mss, mss.tools, psutil
 from playwright.sync_api import sync_playwright
 
 exe, out = sys.argv[1], sys.argv[2]
@@ -38,14 +38,17 @@ for _ in range(60):
 else:
     shot('no_start'); sys.exit('Slick did not start')
 print(version)
+time.sleep(8); shot('00_untouched')  # before the test tool attaches
 
 with sync_playwright() as p:
     b = p.chromium.connect_over_cdp('http://127.0.0.1:9333')
     ctx = b.contexts[0]
+    # Playwright makes every page report a light device. Undo that, or dark mode looks broken.
+    for pg in ctx.pages: pg.emulate_media(color_scheme='null')
     time.sleep(6)
 
     def tab(url, wait=4):
-        pg = ctx.new_page(); pg.goto(url, timeout=60000); pg.bring_to_front(); time.sleep(wait); return pg
+        pg = ctx.new_page(); pg.emulate_media(color_scheme='null'); pg.goto(url, timeout=60000); pg.bring_to_front(); time.sleep(wait); return pg
 
     def set_pref(pg, key, value):
         return pg.evaluate("([k,v]) => new Promise(r => chrome.settingsPrivate.setPref(k, v, '', r))", [key, value])
@@ -54,7 +57,7 @@ with sync_playwright() as p:
     def _(): return [pg.url for pg in ctx.pages]
 
     @step('02_new_tab')
-    def _(): tab('chrome://newtab/')
+    def _(): return tab('chrome://newtab/').evaluate("() => ({dark: matchMedia('(prefers-color-scheme: dark)').matches, bg: getComputedStyle(document.querySelector('ntp-app').shadowRoot.querySelector('#backgroundImageContainer')).backgroundImage})")
 
     @step('03_settings_appearance')
     def _():
@@ -76,7 +79,7 @@ with sync_playwright() as p:
     def _(): tab('chrome://settings/performance')
 
     @step('06_article_before')
-    def _(): tab('https://en.wikipedia.org/wiki/Checkered_flag')
+    def _(): tab('https://www.gnu.org/philosophy/free-sw.html')
 
     @step('07_reader_view')
     def _():
@@ -101,6 +104,10 @@ with sync_playwright() as p:
         import pyautogui
         pg = tab('https://chromewebstore.google.com/detail/dark-reader/' + EXT, 8)
         shot('09_store_page')
+        for f in pg.frames:  # Google's "Switch to Chrome?" popup covers the button
+            try: f.get_by_text('No thanks').first.click(timeout=2000); break
+            except Exception: pass
+        time.sleep(2)
         pg.get_by_role('button', name='Add to').first.click(timeout=15000)
         time.sleep(8); shot('09_store_prompt')
         # The prompt focuses Cancel, so move to the Add button.
@@ -113,31 +120,26 @@ with sync_playwright() as p:
 
     @step('10_ad_block')
     def _():
-        pg = tab('https://example.com/', 1)
-        return pg.evaluate("""async () => { const r = {};
-          for (const u of ['https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js','https://securepubads.g.doubleclick.net/tag/js/gpt.js','https://example.com/'])
-            { try { await fetch(u, {mode:'no-cors'}); r[u] = 'loaded' } catch (e) { r[u] = 'blocked' } } return r }""")
-
-    @step('11_memory_limit')
-    def _():
-        s = tab('chrome://settings/performance', 1)
-        # Below the smallest choice on the menu so it triggers quickly.
-        assert set_pref(s, 'slick.memory_limit_mb', 300)
-        for u in ('https://www.bbc.com/', 'https://github.com/', 'https://www.nasa.gov/'):
-            try: tab(u, 2)
-            except Exception as e: print(u, e)
-        def asleep():
-            targets = json.load(urllib.request.urlopen('http://127.0.0.1:9333/json/list'))
-            return len([t for t in targets if t['type'] == 'page'])
-        d = tab('chrome://discards/', 3)
-        before = d.locator('body').inner_text().count('discarded'); time.sleep(75)
-        after = d.locator('body').inner_text(); shot('11_discards')
-        open(os.path.join(out, 'discards.txt'), 'w', encoding='utf-8').write(after)
-        set_pref(s, 'slick.memory_limit_mb', 0) if not s.is_closed() else None
-        return {'before': before, 'after': after.count('discarded'), 'pages': asleep()}
+        pg = tab('https://adblock.turtlecute.org/', 25)
+        return pg.locator('body').inner_text()[:500]
 
     @step('12_version')
     def _(): return tab('chrome://version/', 2).locator('body').inner_text()[:400]
+
+    set_pref(tab('chrome://settings/performance', 1), 'slick.memory_limit_mb', 300)
+    b.close()  # tabs under a debugger never sleep, so let go of them first
+
+@step('13_memory_limit')
+def _():
+    def use():
+        ps = [q for q in psutil.Process(proc.pid).children(recursive=True) if q.is_running()] + [psutil.Process(proc.pid)]
+        return {'processes': len(ps), 'mb': sum(getattr(q.memory_info(), 'private', q.memory_info().rss) for q in ps) // 2**20}
+    for u in ('https://www.bbc.com/', 'https://github.com/', 'https://www.nasa.gov/'):
+        subprocess.Popen([exe, '--user-data-dir=' + profile, u]); time.sleep(4)
+    before = use(); shot('13_before'); time.sleep(150)
+    after = use()
+    assert after['processes'] < before['processes'], '%s -> %s' % (before, after)
+    return {'before': before, 'after': after}
 
 json.dump(results, open(os.path.join(out, 'results.json'), 'w'), indent=1)
 print(json.dumps(results, indent=1))

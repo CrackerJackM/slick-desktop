@@ -1,0 +1,15 @@
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -291,9 +291,9 @@ LocationBarView::LocationBarView(BrowserWindowInterface* browser,
+         }));
+     views::FocusRing::Get(this)->SetOutsetFocusRingDisabled(true);
+ 
+-    // Same radius as the location bar.
+-    views::InstallRoundRectHighlightPathGenerator(
+-        this, gfx::Insets(), GetBorderRadius());
++    // Slick: the bar has no size yet here, so use a path that follows its
++    // height. A fixed radius would be 0 and draw a square focus outline.
++    views::InstallPillHighlightPathGenerator(this);
+ 
+ #if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
+     if (features::IsOsLevelGeolocationPermissionSupportEnabled()) {
