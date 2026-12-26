@@ -120,6 +120,26 @@ with sync_playwright() as p:
     @step('12_version')
     def _(): return tab('chrome://version/', 2).locator('body').inner_text()[:400]
 
+    @step('14_quick_shift')
+    def _():
+        # Opened the way a person does, by its address. Builds before the rename used "flow".
+        for host in ('quick-shift', 'flow'):
+            try: pg = tab('chrome://%s/' % host, 3); break
+            except Exception as e: print(host, 'did not open:', str(e)[:100])
+        shot('14_quick_shift_empty')
+        pg.click('#link')
+        pg.wait_for_function("document.querySelector('#qr svg') || !document.getElementById('offline').hidden", timeout=15000)
+        time.sleep(1); shot('14_quick_shift_code')
+        assert pg.is_visible('#scan'), 'no code: ' + pg.locator('#linking').inner_text()[:200]
+        # The code must stay valid and open a port that something on the network can reach.
+        ports = {c.laddr.port: c.laddr.ip for c in psutil.Process(proc.pid).net_connections('tcp') if c.status == 'LISTEN' and c.laddr.port != 9333}
+        left = pg.locator('#left').inner_text()
+        pg.click('#scan .stop'); time.sleep(2)
+        after = {c.laddr.port for c in psutil.Process(proc.pid).net_connections('tcp') if c.status == 'LISTEN' and c.laddr.port != 9333}
+        assert ports, 'nothing is listening while the code shows'
+        assert not after & set(ports), 'still listening after Cancel'
+        return {'title': pg.title(), 'left': left, 'listening': ports}
+
     spot = {}
     @step('09_store_page')
     def _():

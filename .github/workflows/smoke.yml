@@ -39,7 +39,7 @@ jobs:
         if: inputs.os == 'mac'
         shell: bash
         run: |
-          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -D build
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -p '*.dmg' -D build  # the run also holds huge half-built trees
           dmg=$(find build -name '*.dmg' | head -1)
           hdiutil attach -nobrowse -mountpoint /tmp/slickdmg "$dmg"
           cp -R /tmp/slickdmg/*.app /Applications/
