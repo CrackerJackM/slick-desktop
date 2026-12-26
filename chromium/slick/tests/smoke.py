@@ -112,31 +112,6 @@ with sync_playwright() as p:
         set_pref(s, 'webkit.webprefs.force_dark_mode_enabled', False); time.sleep(2)
         pg.bring_to_front(); time.sleep(1)
 
-    @step('09_store_extension')
-    def _():
-        import pyautogui
-        pg = tab('https://chromewebstore.google.com/detail/dark-reader/' + EXT, 8)
-        shot('09_store_page')
-        # Google's "use Chrome" popup covers the button, so clear it away first.
-        pg.evaluate("document.querySelectorAll('iframe[name=callout]').forEach(f => (f.parentElement || f).remove())")
-        pg.evaluate("scrollTo(0, 0)"); time.sleep(1)
-        add = pg.get_by_role('button', name='Add to').first
-        print('brand', pg.evaluate("""async () => { const src = await (await fetch(location.href)).text(), i = src.indexOf('Helium');
-          return JSON.stringify({ ua: await navigator.userAgentData.getHighEntropyValues(['fullVersionList', 'formFactors']), page: i < 0 ? 'not in page source' : src.slice(i - 150, i + 150),
-            scripts: [...document.scripts].filter(x => x.text.includes('Helium')).map(x => { const k = x.text.indexOf('Helium'); return x.text.slice(k - 150, k + 150) }), chrome: Object.keys(window.chrome || {}) }) }"""))
-        # The test tool redirects downloads, and an extension install is a download. Undo that.
-        b.new_browser_cdp_session().send('Browser.setDownloadBehavior', {'behavior': 'default'})
-        box = add.bounding_box(); print('button', add.inner_text(), box, 'disabled:', add.is_disabled()); shot('09_store_ready')
-        pg.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
-        time.sleep(8); shot('09_store_prompt')
-        # The prompt focuses Cancel, so move to the Add button.
-        pyautogui.press('left' if MAC else 'tab'); time.sleep(1); shot('09_store_prompt_focus')
-        pyautogui.press('enter'); time.sleep(15); shot('09_after_accept')
-        x = tab('chrome://extensions/', 3)
-        items = x.evaluate("() => new Promise(r => chrome.developerPrivate.getExtensionsInfo({}, l => r(l.map(e => [e.id, e.name, e.state]))))")
-        assert any(i[0] == EXT for i in items), 'not installed: %s' % items
-        return items
-
     @step('10_ad_block')
     def _():
         pg = tab('https://adblock.turtlecute.org/', 25)
@@ -146,7 +121,36 @@ with sync_playwright() as p:
     def _(): return tab('chrome://version/', 2).locator('body').inner_text()[:400]
 
     set_pref(tab('chrome://settings/performance', 1), 'slick.memory_limit_mb', 300)
-    b.close()  # tabs under a debugger never sleep, so let go of them first
+    spot = {}
+    @step('09_store_page')
+    def _():
+        pg = tab('https://chromewebstore.google.com/detail/dark-reader/' + EXT, 8)
+        # Google's "use Chrome" popup covers the button, so clear it away first.
+        pg.evaluate("document.querySelectorAll('iframe[name=callout]').forEach(f => (f.parentElement || f).remove())")
+        add = pg.get_by_role('button', name='Add to').first; box = add.bounding_box()
+        o = pg.evaluate("() => [screenX + (outerWidth - innerWidth) / 2, screenY + outerHeight - innerHeight - (outerWidth - innerWidth) / 2, devicePixelRatio]")
+        spot['add'] = ((o[0] + box['x'] + box['width'] / 2) * o[2], (o[1] + box['y'] + box['height'] / 2) * o[2])
+        names = pg.evaluate("""async () => { const out = [];
+          for (const e of performance.getEntriesByType('resource')) { try { const t = await (await fetch(e.name)).text(), i = t.indexOf('Helium');
+            if (i >= 0) out.push([e.name.slice(0, 120), t.slice(Math.max(0, i - 250), i + 250)]) } catch (x) {} } return out }""")
+        return {'button': add.inner_text(), 'at': spot['add'], 'scripts naming Helium': names}
+    b.close()  # let go completely: the test tool redirects downloads and keeps tabs awake
+
+@step('09_store_extension')
+def _():
+    import pyautogui
+    home = os.path.join(profile, 'Default', 'Extensions', EXT)
+    pyautogui.click(*spot['add']); time.sleep(8); shot('09_store_prompt')
+    # The prompt focuses Cancel, so move to the Add button.
+    pyautogui.press('left' if MAC else 'tab'); time.sleep(1); pyautogui.press('enter')
+    for _ in range(30):
+        if os.path.isdir(home) and os.listdir(home): break
+        time.sleep(1)
+    shot('09_after_accept')
+    subprocess.Popen([exe, '--user-data-dir=' + profile, 'chrome://downloads/']); time.sleep(4); shot('09_downloads')
+    temp = [os.path.join(d, f) for d, _, fs in os.walk(profile) for f in fs if f.endswith(('.crx', '.crdownload', '.tmp')) or 'Webstore' in d]
+    assert os.path.isdir(home), 'not installed; leftovers: %s' % temp[:10]
+    return {'installed': os.listdir(home)}
 
 @step('13_memory_limit')
 def _():
