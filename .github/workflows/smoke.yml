@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       run_id: { description: Run that made the installer, required: true }
+      see_through: { description: Preview the background fix on an older build, default: '' }
       os: { description: windows or mac, default: windows }
 permissions:
   contents: read
@@ -12,7 +13,7 @@ jobs:
   smoke:
     runs-on: ${{ inputs.os == 'mac' && 'macos-latest' || 'windows-latest' }}
     timeout-minutes: 30
-    env: { GH_TOKEN: "${{ github.token }}", RUN_ID: "${{ inputs.run_id }}" }
+    env: { GH_TOKEN: "${{ github.token }}", RUN_ID: "${{ inputs.run_id }}", SEE_THROUGH: "${{ inputs.see_through }}" }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -44,6 +45,10 @@ jobs:
           app=$(ls -d /Applications/Slick*.app | head -1)
           xattr -dr com.apple.quarantine "$app"
           echo "EXE=$app/Contents/MacOS/$(defaults read "$app/Contents/Info" CFBundleExecutable)" >> "$GITHUB_ENV"
+      - name: Use a normal screen size
+        if: inputs.os != 'mac'
+        shell: pwsh
+        run: try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "could not change the screen size" }; exit 0
       - name: Click through it
         shell: bash
         run: python3 -X utf8 chromium/slick/tests/smoke.py "$EXE" shots

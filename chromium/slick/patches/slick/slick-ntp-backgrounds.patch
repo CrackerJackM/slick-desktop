@@ -57,7 +57,7 @@ index 52bb565..cce1f53 100644
  
    extra_grdp_deps = [
 diff --git a/chrome/browser/resources/new_tab_page/app.css b/chrome/browser/resources/new_tab_page/app.css
-index be479cd..9f7f879 100644
+index be479cd..5e1faa8 100644
 --- a/chrome/browser/resources/new_tab_page/app.css
 +++ b/chrome/browser/resources/new_tab_page/app.css
 @@ -574,6 +574,14 @@ ntp-lens-upload-dialog {
@@ -75,17 +75,29 @@ index be479cd..9f7f879 100644
  #backgroundImageContainer[data-position-x='left'] {
    justify-content: left;
  }
+@@ -609,3 +617,10 @@ ntp-lens-upload-dialog {
+ :host(:not([show-background-image_])) #rhsContent {
+   background-color: var(--color-new-tab-page-background);
+ }
++
++/* Slick: let the built-in background show through the content panel. */
++@media (prefers-color-scheme: dark) {
++  :host([slick-background]:not([show-background-image_])) #rhsContent {
++    background-color: transparent;
++  }
++}
 diff --git a/chrome/browser/resources/new_tab_page/app.ts b/chrome/browser/resources/new_tab_page/app.ts
-index c2cf0b0..b609070 100644
+index c2cf0b0..0eae8fe 100644
 --- a/chrome/browser/resources/new_tab_page/app.ts
 +++ b/chrome/browser/resources/new_tab_page/app.ts
-@@ -535,6 +535,13 @@ export class AppElement extends AppElementBase {
+@@ -535,6 +535,14 @@ export class AppElement extends AppElementBase {
  
    override connectedCallback() {
      super.connectedCallback();
 +    // Slick: built-in background picked in Settings > Appearance.
 +    const slickBackground = loadTimeData.getInteger('slickBackground');
 +    if (slickBackground > 0) {
++      this.toggleAttribute('slick-background', true);
 +      this.style.setProperty(
 +          '--slick-ntp-background',
 +          `url(chrome://new-tab-page/slick_background_${slickBackground}.jpg)`);

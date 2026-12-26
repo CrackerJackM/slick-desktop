@@ -30,7 +30,7 @@ def step(name):
     return wrap
 
 proc = subprocess.Popen([exe, '--remote-debugging-port=9333', '--user-data-dir=' + profile,
-                         '--window-size=1280,800', '--window-position=0,0', '--no-default-browser-check'])
+                         '--window-size=1600,1000', '--window-position=0,0', '--no-default-browser-check'])
 for _ in range(60):
     try:
         version = json.load(urllib.request.urlopen('http://127.0.0.1:9333/json/version')); break
@@ -68,20 +68,6 @@ with sync_playwright() as p:
         opacity: cs.opacity, z: cs.zIndex, hidden: c.hidden, box: [b.x, b.y, b.width, b.height], img, chain };
     }""")
 
-    @step('02_background_experiments')
-    def _():
-        pg = tab('chrome://newtab/', 3); sizes = {}
-        def look(name, js):
-            pg.evaluate("js => { window.c = document.querySelector('ntp-app').shadowRoot.querySelector('#backgroundImageContainer'); " + js + " }", None) if js else None
-            time.sleep(1.5); f = os.path.join(out, 'bg_' + name + '.png'); shot('bg_' + name); sizes[name] = os.path.getsize(f)
-        look('as_built', '')
-        look('no_iframe', "document.querySelector('#backgroundImage').style.display = 'none';")
-        look('body_clear', "document.body.style.background = 'none'; document.documentElement.style.background = '#15181e';")
-        look('z_zero', "c.style.zIndex = 0;")
-        look('direct_url', "c.style.background = 'url(chrome://new-tab-page/slick_background_2.jpg) center / cover no-repeat';")
-        look('plain_red', "c.style.background = 'red';")
-        return sizes
-
     @step('03_settings_appearance')
     def _():
         pg = tab('chrome://settings/appearance')
@@ -95,7 +81,10 @@ with sync_playwright() as p:
         pg = tab('chrome://settings/appearance', 1)
         for i in range(0, 5):
             assert set_pref(pg, 'slick.ntp_background', i)
-            nt = tab('chrome://newtab/', 3); shot('04_background_%d' % i); nt.close()
+            nt = tab('chrome://newtab/', 2)
+            if os.environ.get('SEE_THROUGH'):  # preview the fix on a build made before it
+                nt.evaluate("document.querySelector('ntp-app').shadowRoot.querySelector('#rhsContent').style.backgroundColor = 'transparent'")
+            time.sleep(1); shot('04_background_%d' % i); nt.close()
         set_pref(pg, 'slick.ntp_background', 2)
 
     @step('05_settings_performance')
