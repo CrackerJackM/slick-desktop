@@ -210,7 +210,11 @@ int main(int argc, char** argv) {
 
   // ---- Pairing. ----
   {
-    Offer offer{computer_peer, secret, {"192.0.2.10:49152", "[2001:db8::1]:49152"}, 1798000120};
+    Offer offer;
+    offer.peer = computer_peer;
+    offer.secret = secret;
+    offer.reach = {"192.0.2.10:49152", "[2001:db8::1]:49152"};
+    offer.expires = 1798000120;
     const std::string code = OfferCode(offer);
     CHECK_THAT(code.rfind("slickflow1:", 0) == 0);
     CHECK_THAT(code.find_first_of("+/=") == std::string::npos);
@@ -283,7 +287,11 @@ int main(int argc, char** argv) {
     const std::string url = "https://example.com/from-desktop";
     link.body.assign(url.begin(), url.end());
     const Bytes desktop_envelope = Seal(link, computer, phone_peer, Filled(32, 0x0a));
-    Offer offer{computer_peer, secret, {"192.0.2.10:49152"}, 1798000120};
+    Offer offer;
+    offer.peer = computer_peer;
+    offer.secret = secret;
+    offer.reach = {"192.0.2.10:49152"};
+    offer.expires = 1798000120;
     const Bytes answer = PairAnswer(computer_peer, secret, Filled(32, 0x0b));
     std::ofstream out(argv[2]);
     out << "{\n"

@@ -2,6 +2,11 @@
 // Use of this source code is governed by the GPL-3.0 license that can be
 // found in the LICENSE file.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// Fixed-size arrays are indexed with checked bounds throughout.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "chrome/browser/slick/flow/flow_core.h"
 
 #include <string.h>
@@ -378,6 +383,52 @@ bool Base64UrlDecode(std::string_view text, Bytes* out) {
 }
 
 }  // namespace
+
+// Out of line because Chromium's compiler checks want it for structs like these.
+Peer::Peer() = default;
+Peer::Peer(const Peer&) = default;
+Peer::Peer(Peer&&) noexcept = default;
+Peer& Peer::operator=(const Peer&) = default;
+Peer& Peer::operator=(Peer&&) noexcept = default;
+Peer::~Peer() = default;
+Peer::Peer(Bytes id,
+           std::string name,
+           Bytes agree,
+           Bytes sign,
+           Bytes tls_fingerprint)
+    : id(std::move(id)),
+      name(std::move(name)),
+      agree(std::move(agree)),
+      sign(std::move(sign)),
+      tls_fingerprint(std::move(tls_fingerprint)) {}
+
+Keys::Keys() = default;
+Keys::Keys(const Keys&) = default;
+Keys::Keys(Keys&&) noexcept = default;
+Keys& Keys::operator=(const Keys&) = default;
+Keys& Keys::operator=(Keys&&) noexcept = default;
+Keys::~Keys() = default;
+
+Message::Message() = default;
+Message::Message(const Message&) = default;
+Message::Message(Message&&) noexcept = default;
+Message& Message::operator=(const Message&) = default;
+Message& Message::operator=(Message&&) noexcept = default;
+Message::~Message() = default;
+
+Opened::Opened() = default;
+Opened::Opened(const Opened&) = default;
+Opened::Opened(Opened&&) noexcept = default;
+Opened& Opened::operator=(const Opened&) = default;
+Opened& Opened::operator=(Opened&&) noexcept = default;
+Opened::~Opened() = default;
+
+Offer::Offer() = default;
+Offer::Offer(const Offer&) = default;
+Offer::Offer(Offer&&) noexcept = default;
+Offer& Offer::operator=(const Offer&) = default;
+Offer& Offer::operator=(Offer&&) noexcept = default;
+Offer::~Offer() = default;
 
 // ---- Cbor ------------------------------------------------------------------
 

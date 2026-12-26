@@ -80,6 +80,18 @@ class Cbor {
 // ---- Devices --------------------------------------------------------------
 // What one device knows about another.
 struct Peer {
+  Peer();
+  Peer(const Peer&);
+  Peer(Peer&&) noexcept;
+  Peer& operator=(const Peer&);
+  Peer& operator=(Peer&&) noexcept;
+  ~Peer();
+  Peer(Bytes id,
+       std::string name,
+       Bytes agree,
+       Bytes sign,
+       Bytes tls_fingerprint);
+
   Bytes id;               // 16 bytes
   std::string name;       // at most 64 characters
   Bytes agree;            // X25519 public key
@@ -92,6 +104,13 @@ struct Peer {
 
 // This device's own keys.
 struct Keys {
+  Keys();
+  Keys(const Keys&);
+  Keys(Keys&&) noexcept;
+  Keys& operator=(const Keys&);
+  Keys& operator=(Keys&&) noexcept;
+  ~Keys();
+
   Bytes id;                  // 16 bytes
   Bytes agree_private;       // X25519 private key, 32 bytes
   Bytes sign_seed;           // Ed25519 seed, 32 bytes
@@ -107,6 +126,13 @@ std::string CheckCode(const Peer& a, const Peer& b, const Bytes& secret);
 
 // ---- Messages -------------------------------------------------------------
 struct Message {
+  Message();
+  Message(const Message&);
+  Message(Message&&) noexcept;
+  Message& operator=(const Message&);
+  Message& operator=(Message&&) noexcept;
+  ~Message();
+
   Bytes id;  // 16 bytes; a file's chunks carry the file's id
   uint64_t counter = 0;
   uint64_t time = 0;  // seconds since 1970
@@ -144,6 +170,13 @@ Bytes Seal(const Message& message,
            const Bytes& nonce = {});
 
 struct Opened {
+  Opened();
+  Opened(const Opened&);
+  Opened(Opened&&) noexcept;
+  Opened& operator=(const Opened&);
+  Opened& operator=(Opened&&) noexcept;
+  ~Opened();
+
   Problem problem = Problem::kNone;
   Peer from;
   Message message;
@@ -167,6 +200,13 @@ bool TakeFrames(Bytes* buffer, std::vector<Bytes>* frames);
 
 // ---- Pairing --------------------------------------------------------------
 struct Offer {
+  Offer();
+  Offer(const Offer&);
+  Offer(Offer&&) noexcept;
+  Offer& operator=(const Offer&);
+  Offer& operator=(Offer&&) noexcept;
+  ~Offer();
+
   Peer peer;
   Bytes secret;                    // 32 random bytes, used once
   std::vector<std::string> reach;  // "address:port", likeliest first
