@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flow</title>
+<link rel="stylesheet" href="flow.css">
+<script src="flow.js" defer></script>
+</head>
+<body>
+<main id="flow" hidden>
+  <header>
+    <h1>Flow</h1>
+    <button id="link" class="primary">Link a phone</button>
+  </header>
+
+  <section id="broken" class="banner" hidden>
+    <p>Flow's saved keys on this computer can't be opened, so it can't reach your devices.</p>
+    <button id="reset" class="danger">Start over</button>
+  </section>
+
+  <section id="empty" hidden>
+    <h2>Send things between your phone and this computer</h2>
+    <p>Links, text, pictures and files go straight from one to the other over your own Wi-Fi. They are encrypted, and no account is needed.</p>
+  </section>
+
+  <section id="devices" aria-label="Devices"></section>
+
+  <form id="send" hidden>
+    <textarea id="text" rows="1" placeholder="Send a link or some text" aria-label="Link or text to send"></textarea>
+    <div class="row">
+      <label id="to-label">Send to <select id="to"></select></label>
+      <span class="space"></span>
+      <button type="button" id="files">Send files</button>
+      <button id="go" class="primary" disabled>Send</button>
+    </div>
+  </form>
+
+  <section id="items" aria-label="Items" aria-live="polite"></section>
+</main>
+
+<dialog id="linking" aria-labelledby="linking-title">
+  <div id="scan">
+    <h2 id="linking-title">Link a phone</h2>
+    <p>On your iPhone, open Slick, then Flow, and point it at this code.</p>
+    <div id="qr" role="img" aria-label="Code to scan with your phone"></div>
+    <p class="hint">Both must be on the same Wi-Fi. If Windows or macOS asks whether Slick may use the network, allow it.</p>
+    <div class="row">
+      <button id="copy-code">Copy code as text</button>
+      <span id="left" class="hint"></span>
+      <span class="space"></span>
+      <button class="stop">Cancel</button>
+    </div>
+  </div>
+  <div id="expired" hidden>
+    <h2>That code ran out</h2>
+    <p>Codes work for two minutes, so nobody can use an old one.</p>
+    <div class="row"><span class="space"></span><button class="stop">Cancel</button><button id="again" class="primary">Show a new code</button></div>
+  </div>
+  <div id="offline" hidden>
+    <h2>No network found</h2>
+    <p>Connect this computer to the same Wi-Fi as your phone, then try again.</p>
+    <div class="row"><span class="space"></span><button class="stop">Cancel</button><button id="retry" class="primary">Try again</button></div>
+  </div>
+  <div id="compare" hidden>
+    <h2 id="same">Does your phone show the same number?</h2>
+    <p id="digits"></p>
+    <p class="hint">If the numbers differ, someone else may be in between. Don't link.</p>
+    <div class="row"><span class="space"></span><button class="stop">Don't link</button><button id="yes" class="primary">They match</button></div>
+  </div>
+</dialog>
+
+<dialog id="sure" aria-labelledby="sure-title">
+  <h2 id="sure-title"></h2>
+  <p id="sure-text"></p>
+  <div class="row"><span class="space"></span><button id="sure-no">Cancel</button><button id="sure-yes" class="danger"></button></div>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,263 @@
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -657,5 +657,12 @@
+ #define IDC_OPEN_CONTAINERS_SETTING     56454
+ #define IDC_NEW_TEMPORARY_CONTAINER     56458
+ 
++// Slick: Flow
++#define IDC_SLICK_FLOW                  56460
++#define IDC_SLICK_FLOW_SEND_LINK        56461
++#define IDC_SLICK_FLOW_SEND_PAGE        56462
++#define IDC_SLICK_FLOW_DEVICE_START     56470
++#define IDC_SLICK_FLOW_DEVICE_END       56489
++
+ 
+ #endif  // CHROME_APP_CHROME_COMMAND_IDS_H_
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -1963,6 +1963,15 @@ are declared in tools/grit/grit_args.gni.
+         <message name="IDS_SHOW_DOWNLOADS" desc="The show downloads menu in the app menu">
+           &amp;Downloads
+         </message>
++        <message name="IDS_SLICK_FLOW" desc="The menu item that opens Flow, the page for sending things between the user's phone and computer. Flow is a name.">
++          &amp;Flow
++        </message>
++        <message name="IDS_SLICK_SEND_LINK" desc="The menu item that opens a list of the user's devices to send the link to">
++          Send link to
++        </message>
++        <message name="IDS_SLICK_SEND_PAGE" desc="The menu item that opens a list of the user's devices to send the page's address to">
++          Send page to
++        </message>
+         <message name="IDS_FIND_EXTENSIONS" desc="The explore extensions menu item in the app menu">
+           Explore &amp;Extensions
+         </message>
+@@ -2005,6 +2014,15 @@ are declared in tools/grit/grit_args.gni.
+         <message name="IDS_SHOW_DOWNLOADS" desc="In Title Case: The show downloads menu in the app menu">
+           &amp;Downloads
+         </message>
++        <message name="IDS_SLICK_FLOW" desc="In Title Case: The menu item that opens Flow, the page for sending things between the user's phone and computer. Flow is a name.">
++          &amp;Flow
++        </message>
++        <message name="IDS_SLICK_SEND_LINK" desc="In Title Case: The menu item that opens a list of the user's devices to send the link to">
++          Send Link To
++        </message>
++        <message name="IDS_SLICK_SEND_PAGE" desc="In Title Case: The menu item that opens a list of the user's devices to send the page's address to">
++          Send Page To
++        </message>
+         <message name="IDS_FIND_EXTENSIONS" desc="In Title Case: The find extensions menu item in the app menu">
+           Find &amp;Extensions
+         </message>
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1050,6 +1050,14 @@ source_set("core") {
+     "helium_noise/helium_noise_settings.h",
+     "icon_manager.cc",
+     "intranet_redirect_detector.cc",
++    "slick/flow/flow_menu.cc",
++    "slick/flow/flow_menu.h",
++    "slick/flow/flow_runner.cc",
++    "slick/flow/flow_runner.h",
++    "slick/flow/flow_service.cc",
++    "slick/flow/flow_service.h",
++    "slick/flow/flow_ui.cc",
++    "slick/flow/flow_ui.h",
+     "slick/slick_memory_limiter.cc",
+     "slick/slick_memory_limiter.h",
+     "slick/slick_reader_view.cc",
+@@ -1230,6 +1238,14 @@ source_set("core") {
+     "//chrome/browser/renderer_host",
+     "//chrome/browser/resource_coordinator",
+     "//services/resource_coordinator/public/cpp/memory_instrumentation",
++    "//chrome/browser/slick/flow:engine",
++    "//components/os_crypt/browser",
++    "//components/qr_code_generator",
++    "//components/services/quarantine",
++    "//net",
++    "//ui/message_center/public/cpp",
++    "//ui/shell_dialogs",
++    "//ui/base/clipboard",
+     "//chrome/browser/safe_browsing",
+     "//chrome/browser/safe_browsing:advanced_protection",
+     "//chrome/browser/search",
+--- a/chrome/browser/browser_resources.grd
++++ b/chrome/browser/browser_resources.grd
+@@ -194,6 +194,9 @@
+         <!-- Page not available for guest. -->
+         <include name="IDR_PAGE_NOT_AVAILABLE_FOR_GUEST_APP_HTML" file="resources\page_not_available_for_guest\app.html" type="BINDATA" />
+         <include name="IDR_SLICK_READABILITY_JS" file="resources\slick\reader\readability.js" type="BINDATA" />
++        <include name="IDR_SLICK_FLOW_CSS" file="resources\slick\flow\flow.css" type="BINDATA" />
++        <include name="IDR_SLICK_FLOW_HTML" file="resources\slick\flow\flow.html" type="BINDATA" />
++        <include name="IDR_SLICK_FLOW_JS" file="resources\slick\flow\flow.js" type="BINDATA" />
+         <include name="IDR_SLICK_READER_VIEW_JS" file="resources\slick\reader\reader_view.js" type="BINDATA" />
+         <include name="IDR_INCOGNITO_NAVIGATION_BLOCKED_PAGE_HTML" file="resources\enterprise\incognito_navigation_blocked_page\incognito_blocked.html" flattenhtml="true" type="BINDATA" />
+       </if>
+--- a/chrome/browser/chrome_browser_main.cc
++++ b/chrome/browser/chrome_browser_main.cc
+@@ -71,6 +71,7 @@
+ #include "chrome/browser/segmentation_platform/chrome_browser_main_extra_parts_segmentation_platform.h"
+ #include "chrome/browser/sessions/chrome_serialized_navigation_driver.h"
+ #include "chrome/browser/shell_integration.h"
++#include "chrome/browser/slick/flow/flow_service.h"
+ #include "chrome/browser/slick/slick_memory_limiter.h"
+ #include "chrome/browser/startup_data.h"
+ #include "chrome/browser/translate/chrome_translate_client.h"
+@@ -1748,6 +1749,9 @@ void ChromeBrowserMainParts::PreBrowserStart() {
+   // Slick: optional memory limit from Settings > Performance.
+   slick::MemoryLimiter::GetInstance()->Start();
+ 
++  // Slick: sharing between devices, once one has been linked.
++  slick::flow::FlowService::GetInstance()->StartIfUsed();
++
+   if (webui::ShouldUseTopChromeWebUIProfile()) {
+     webui::CreateTopChromeWebUIProfile();
+   }
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -122,6 +122,7 @@
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+ #include "chrome/browser/ui/chrome_pages.h"
++#include "chrome/browser/slick/flow/flow_menu.h"
+ #include "chrome/browser/ui/containers/containers_open_menu.h"
+ #include "chrome/browser/ui/exclusive_access/exclusive_access_manager.h"
+ #include "chrome/browser/ui/exclusive_access/keyboard_lock_controller.h"
+@@ -2102,6 +2103,14 @@ void RenderViewContextMenu::AppendLinkItems() {
+                                              containers_menu_->model());
+         }
+       }
++
++      flow_link_menu_ =
++          slick::flow::FlowSendMenu::MaybeCreate(params_.link_url, "link");
++      if (flow_link_menu_) {
++        menu_model_.AddSubMenuWithStringId(IDC_SLICK_FLOW_SEND_LINK,
++                                           IDS_SLICK_SEND_LINK,
++                                           flow_link_menu_->model());
++      }
+     }
+ #endif
+ 
+@@ -2696,6 +2705,13 @@ void RenderViewContextMenu::AppendPageItems() {
+     menu_model_.AddItemWithStringId(IDC_SAVE_PAGE,
+                                     IDS_CONTENT_CONTEXT_SAVEPAGEAS);
+     menu_model_.AddItemWithStringId(IDC_PRINT, IDS_CONTENT_CONTEXT_PRINT);
++    flow_page_menu_ =
++        slick::flow::FlowSendMenu::MaybeCreate(params_.page_url, "tab");
++    if (flow_page_menu_) {
++      menu_model_.AddSubMenuWithStringId(IDC_SLICK_FLOW_SEND_PAGE,
++                                         IDS_SLICK_SEND_PAGE,
++                                         flow_page_menu_->model());
++    }
+ 
+     // Translate to language
+     if (CanTranslate(/*menu_logging=*/true)) {
+@@ -2722,6 +2738,13 @@ void RenderViewContextMenu::AppendPageItems() {
+   menu_model_.AddItemWithStringId(IDC_SAVE_PAGE,
+                                   IDS_CONTENT_CONTEXT_SAVEPAGEAS);
+   menu_model_.AddItemWithStringId(IDC_PRINT, IDS_CONTENT_CONTEXT_PRINT);
++  flow_page_menu_ =
++      slick::flow::FlowSendMenu::MaybeCreate(params_.page_url, "tab");
++  if (flow_page_menu_) {
++    menu_model_.AddSubMenuWithStringId(IDC_SLICK_FLOW_SEND_PAGE,
++                                       IDS_SLICK_SEND_PAGE,
++                                       flow_page_menu_->model());
++  }
+   AppendLiveCaptionItem();
+ 
+   if (features::IsReadAnythingMenuShuffleExperimentEnabled()) {
+@@ -3636,6 +3659,10 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
+       return navigation_allowed && params_.link_url.is_valid() &&
+              IsOpenLinkAllowedByDlp(params_.link_url);
+ 
++    case IDC_SLICK_FLOW_SEND_LINK:
++    case IDC_SLICK_FLOW_SEND_PAGE:
++      return true;
++
+     case IDC_OPEN_IN_CONTAINER:
+     case IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW:
+       return navigation_allowed && params_.link_url.is_valid() &&
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.h
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.h
+@@ -68,6 +68,10 @@ namespace containers {
+ class ContainersOpenMenu;
+ }  // namespace containers
+ 
++namespace slick::flow {
++class FlowSendMenu;
++}  // namespace slick::flow
++
+ namespace content {
+ class NavigationHandle;
+ class RenderFrameHost;
+@@ -671,6 +675,9 @@ class RenderViewContextMenu
+ 
+   std::unique_ptr<ui::SimpleMenuModel> send_tab_to_self_submenu_;
+   std::unique_ptr<containers::ContainersOpenMenu> containers_menu_;
++  // Slick: the linked devices, for the link and for the page.
++  std::unique_ptr<slick::flow::FlowSendMenu> flow_link_menu_;
++  std::unique_ptr<slick::flow::FlowSendMenu> flow_page_menu_;
+ 
+   //  Used for CTR metrics of menu item for opening Glic.
+   bool glic_item_shown_ = false;
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -47,6 +47,7 @@
+ #include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/profiles/profile_window.h"
+ #include "chrome/browser/sessions/tab_restore_service_factory.h"
++#include "chrome/browser/slick/flow/flow_ui.h"
+ #include "chrome/browser/slick/slick_reader_view.h"
+ #include "chrome/browser/sharing_hub/sharing_hub_features.h"
+ #include "chrome/browser/shell_integration.h"
+@@ -1674,6 +1675,11 @@ void BrowserCommandController::HandleCommandWithDisposition(
+       break;
+     }
+ 
++    case IDC_SLICK_FLOW:
++      ShowSingletonTab(browser_->GetProfile()->GetOriginalProfile(),
++                       GURL(slick::flow::kFlowUrl));
++      break;
++
+     case IDC_SHOW_READING_MODE_KEYBOARD: {
+       // Slick: this command is the reader view toggle. Helium removed
+       // Chromium's reading mode panel, so the id and its shortcut are free.
+@@ -2049,6 +2055,8 @@ void BrowserCommandController::InitCommandState() {
+   command_updater_->UpdateCommandEnabled(IDC_FIND_AND_EDIT_MENU, true);
+   command_updater_->UpdateCommandEnabled(IDC_SAVE_AND_SHARE_MENU, true);
+   command_updater_->UpdateCommandEnabled(IDC_SHOW_READING_MODE_KEYBOARD, true);
++  command_updater_->UpdateCommandEnabled(
++      IDC_SLICK_FLOW, !browser_->GetProfile()->IsGuestSession());
+   command_updater_->UpdateCommandEnabled(IDC_SHOW_CUSTOMIZE_CHROME_SIDE_PANEL,
+                                          true);
+   command_updater_->UpdateCommandEnabled(IDC_SHOW_CUSTOMIZE_CHROME_TOOLBAR,
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -1993,6 +1993,11 @@ void AppMenuModel::Build() {
+       features::IsRoundedIconsEnabled() ? kDownloadIcon : kDownloadMenuOldIcon);
+   SetElementIdentifierAt(GetIndexOfCommandId(IDC_SHOW_DOWNLOADS).value(),
+                          kDownloadsMenuItem);
++  // Slick: sending things between the user's phone and computer.
++  AddItemWithStringIdAndVectorIcon(this, IDC_SLICK_FLOW, IDS_SLICK_FLOW,
++                                   features::IsRoundedIconsEnabled()
++                                       ? vector_icons::kDevicesIcon
++                                       : vector_icons::kDevicesOldIcon);
+   if (!browser_->GetProfile()->IsGuestSession()) {
+     bookmark_sub_menu_model_ =
+         std::make_unique<BookmarkSubMenuModel>(this, browser_);
+--- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
++++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
+@@ -47,6 +47,7 @@
+ #include "chrome/browser/ui/webui/notebooks_internals/notebooks_internals_ui_config.h"
+ #include "chrome/browser/ui/webui/ntp_tiles_internals_ui.h"
+ #include "chrome/browser/ui/webui/omnibox_internals/omnibox_internals_ui.h"
++#include "chrome/browser/slick/flow/flow_ui.h"
+ #include "chrome/browser/ui/webui/onboarding/onboarding_page_ui.h"
+ #include "chrome/browser/ui/webui/policy/policy_ui.h"
+ #include "chrome/browser/ui/webui/predictors/predictors_ui.h"
+@@ -434,6 +435,7 @@ void RegisterChromeWebUIConfigs() {
+ #if !BUILDFLAG(IS_CHROMEOS) && !BUILDFLAG(IS_ANDROID)
+   map.AddWebUIConfig(std::make_unique<ManagedUserProfileNoticeUIConfig>());
+   map.AddWebUIConfig(std::make_unique<HeliumOnboardingPageConfig>());
++  map.AddWebUIConfig(std::make_unique<slick::flow::FlowUIConfig>());
+   map.AddWebUIConfig(std::make_unique<ProfileCustomizationUIConfig>());
+   map.AddWebUIConfig(std::make_unique<ProfilePickerUIConfig>());
+ #endif  //  !BUILDFLAG(IS_CHROMEOS) && !BUILDFLAG(IS_ANDROID)

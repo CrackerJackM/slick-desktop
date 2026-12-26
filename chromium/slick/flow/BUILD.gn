@@ -1,0 +1,24 @@
+# Copyright 2026 Redline Development
+# Use of this source code is governed by the GPL-3.0 license that can be
+# found in the LICENSE file.
+
+# The parts of Flow that know nothing of the browser. The rest is listed in
+# //chrome/browser/BUILD.gn.
+source_set("engine") {
+  sources = [
+    "flow_core.cc",
+    "flow_core.h",
+    "flow_engine.cc",
+    "flow_engine.h",
+    "flow_finder.cc",
+    "flow_finder.h",
+    "flow_session.cc",
+    "flow_session.h",
+    "flow_tls.cc",
+    "flow_tls.h",
+  ]
+  public_deps = [
+    "//base",
+    "//third_party/boringssl",
+  ]
+}

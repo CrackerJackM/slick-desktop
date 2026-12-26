@@ -89,6 +89,19 @@ def rename_file(path):
     return n
 
 
+def flow_sources():
+    """Flow's own files as a patch that creates them, so slick/flow stays the only copy."""
+    out = []
+    for f in sorted((SLICK / 'flow').rglob('*')):
+        if f.suffix not in ('.cc', '.h', '.gn', '.css', '.html', '.js') or f.name.endswith('_test.cc'):
+            continue
+        folder = 'resources/slick/flow' if f.parent.name == 'page' else 'slick/flow'
+        lines = f.read_text().splitlines()
+        out += ['--- /dev/null', f'+++ b/chrome/browser/{folder}/{f.name}', f'@@ -0,0 +1,{len(lines)} @@']
+        out += ['+' + line for line in lines]
+    return '\n'.join(out) + '\n'
+
+
 def layer_helium(helium):
     rev = subprocess.run(['git', '-C', str(helium), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
     if rev != PINNED:
@@ -99,8 +112,9 @@ def layer_helium(helium):
     if dest.exists():
         sys.exit('layer: this checkout already has the Slick layer. Start from a clean checkout.')
     shutil.copytree(SLICK / 'patches' / 'slick', dest)
+    (dest / 'slick-flow-sources.patch').write_text(flow_sources())
     series = helium / 'patches' / 'series'
-    series.write_text(series.read_text().rstrip('\n') + '\n' + (SLICK / 'patches' / 'series').read_text())
+    series.write_text(series.read_text().rstrip('\n') + '\n' + (SLICK / 'patches' / 'series').read_text().rstrip('\n') + '\nslick/slick-flow-sources.patch\n')
 
     # 2. renaming step: Chrome/Chromium/Helium -> Slick, chrome:// -> slick://
     utils = helium / 'utils' / 'name_substitution_utils.py'

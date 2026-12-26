@@ -49,3 +49,10 @@ components/update_client/update_query_params.cc
 chrome/browser/extensions/updater/extension_updater.cc
 extensions/browser/pending_extension_manager.cc
 extensions/browser/updater/extension_downloader.cc
+
+# Flow (sharing between devices)
+chrome/browser/renderer_context_menu/render_view_context_menu.cc
+chrome/browser/renderer_context_menu/render_view_context_menu.h
+chrome/app/chrome_command_ids.h
+chrome/browser/ui/webui/chrome_web_ui_configs.cc
+chrome/browser/ui/chrome_pages.cc
