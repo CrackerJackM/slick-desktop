@@ -16,6 +16,7 @@ stops and a full build is needed.
 import os
 import re
 import shutil
+import stat
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -52,6 +53,8 @@ def main():
     if missing:
         sys.exit('refresh: the compiler flags changed, so run a full build. New: ' + ', '.join(sorted(missing)))
 
+    left = []
+
     def folder(where):
         changed, rel = [], Path(where).relative_to(fresh)
         for entry in os.scandir(where):
@@ -60,8 +63,22 @@ def main():
             new, target = Path(entry.path), old / rel / entry.name
             if same(new, target):
                 continue
+            if target.is_dir() and not target.is_symlink():
+                # Packing a tree on Windows can turn a link to a folder into a real folder. Only
+                # test data has such links, so the old copy can stay.
+                if not new.is_symlink():
+                    raise IsADirectoryError(target)
+                left.append(str(rel / entry.name))
+                continue
             if target.is_symlink() or target.exists():
-                target.unlink()
+                try:
+                    target.unlink()
+                except PermissionError:
+                    if new.is_symlink():
+                        left.append(str(rel / entry.name))
+                        continue
+                    os.chmod(target, stat.S_IWRITE)  # Windows won't delete a read-only file
+                    target.unlink()
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(new, target, follow_symlinks=False)
             changed.append(str(rel / entry.name))
@@ -76,6 +93,8 @@ def main():
     with ThreadPoolExecutor(8) as pool:
         changed = sorted(f for found in pool.map(folder, folders) for f in found)
     print(f'refresh: {len(changed)} files updated')
+    if left:
+        print('refresh: links left as they were: ' + ', '.join(sorted(left)))
     print('\n'.join('  ' + f for f in changed[:400]))
 
 
