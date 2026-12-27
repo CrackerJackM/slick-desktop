@@ -1,0 +1,144 @@
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -661,6 +661,7 @@
+ #define IDC_SLICK_FLOW                  56460
+ #define IDC_SLICK_FLOW_SEND_LINK        56461
+ #define IDC_SLICK_FLOW_SEND_PAGE        56462
++#define IDC_SLICK_REPORT                56463
+ #define IDC_SLICK_FLOW_DEVICE_START     56470
+ #define IDC_SLICK_FLOW_DEVICE_END       56489
+ 
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -1972,6 +1972,9 @@
+         <message name="IDS_SLICK_SEND_PAGE" desc="The menu item that opens a list of the user's devices to send the page's address to">
+           Send page to
+         </message>
++        <message name="IDS_SLICK_REPORT" desc="The menu item that opens a form for telling Slick's makers that ads get through or a site is broken">
++          Report a problem
++        </message>
+         <message name="IDS_FIND_EXTENSIONS" desc="The explore extensions menu item in the app menu">
+           Explore &amp;Extensions
+         </message>
+@@ -2022,6 +2025,9 @@
+         </message>
+         <message name="IDS_SLICK_SEND_PAGE" desc="In Title Case: The menu item that opens a list of the user's devices to send the page's address to">
+           Send Page To
++        </message>
++        <message name="IDS_SLICK_REPORT" desc="In Title Case: The menu item that opens a form for telling Slick's makers that ads get through or a site is broken">
++          Report a Problem
+         </message>
+         <message name="IDS_FIND_EXTENSIONS" desc="In Title Case: The find extensions menu item in the app menu">
+           Find &amp;Extensions
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1058,6 +1058,8 @@
+     "slick/flow/flow_service.h",
+     "slick/flow/flow_ui.cc",
+     "slick/flow/flow_ui.h",
++    "slick/report/report_ui.cc",
++    "slick/report/report_ui.h",
+     "slick/slick_memory_limiter.cc",
+     "slick/slick_memory_limiter.h",
+     "slick/slick_reader_view.cc",
+--- a/chrome/browser/browser_resources.grd
++++ b/chrome/browser/browser_resources.grd
+@@ -197,6 +197,9 @@
+         <include name="IDR_SLICK_FLOW_CSS" file="resources\slick\flow\flow.css" type="BINDATA" />
+         <include name="IDR_SLICK_FLOW_HTML" file="resources\slick\flow\flow.html" type="BINDATA" />
+         <include name="IDR_SLICK_FLOW_JS" file="resources\slick\flow\flow.js" type="BINDATA" />
++        <include name="IDR_SLICK_REPORT_CSS" file="resources\slick\report\report.css" type="BINDATA" />
++        <include name="IDR_SLICK_REPORT_HTML" file="resources\slick\report\report.html" type="BINDATA" />
++        <include name="IDR_SLICK_REPORT_JS" file="resources\slick\report\report.js" type="BINDATA" />
+         <include name="IDR_SLICK_READER_VIEW_JS" file="resources\slick\reader\reader_view.js" type="BINDATA" />
+         <include name="IDR_INCOGNITO_NAVIGATION_BLOCKED_PAGE_HTML" file="resources\enterprise\incognito_navigation_blocked_page\incognito_blocked.html" flattenhtml="true" type="BINDATA" />
+       </if>
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -48,6 +48,7 @@
+ #include "chrome/browser/profiles/profile_window.h"
+ #include "chrome/browser/sessions/tab_restore_service_factory.h"
+ #include "chrome/browser/slick/flow/flow_ui.h"
++#include "chrome/browser/slick/report/report_ui.h"
+ #include "chrome/browser/slick/slick_reader_view.h"
+ #include "chrome/browser/sharing_hub/sharing_hub_features.h"
+ #include "chrome/browser/shell_integration.h"
+@@ -1680,6 +1681,17 @@
+                        GURL(slick::flow::kFlowUrl));
+       break;
+ 
++    case IDC_SLICK_REPORT: {
++      content::WebContents* const page =
++          browser_->tab_strip_model()->GetActiveWebContents();
++      const GURL form = page ? slick::report::FormFor(page->GetLastCommittedURL())
++                             : GURL();
++      if (form.is_valid()) {
++        ShowSingletonTab(browser_, form);
++      }
++      break;
++    }
++
+     case IDC_SHOW_READING_MODE_KEYBOARD: {
+       // Slick: this command is the reader view toggle. Helium removed
+       // Chromium's reading mode panel, so the id and its shortcut are free.
+@@ -2055,6 +2067,7 @@
+   command_updater_->UpdateCommandEnabled(IDC_FIND_AND_EDIT_MENU, true);
+   command_updater_->UpdateCommandEnabled(IDC_SAVE_AND_SHARE_MENU, true);
+   command_updater_->UpdateCommandEnabled(IDC_SHOW_READING_MODE_KEYBOARD, true);
++  command_updater_->UpdateCommandEnabled(IDC_SLICK_REPORT, true);
+   command_updater_->UpdateCommandEnabled(
+       IDC_SLICK_FLOW, !browser_->GetProfile()->IsGuestSession());
+   command_updater_->UpdateCommandEnabled(IDC_SHOW_CUSTOMIZE_CHROME_SIDE_PANEL,
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -52,6 +52,7 @@
+ #include "chrome/browser/signin/identity_manager_factory.h"
+ #include "chrome/browser/signin/signin_ui_util.h"
+ #include "chrome/browser/signin/signin_util.h"
++#include "chrome/browser/slick/report/report_ui.h"
+ #include "chrome/browser/sync/sync_service_factory.h"
+ #include "chrome/browser/sync/sync_ui_util.h"
+ #include "chrome/browser/themes/theme_service_factory.h"
+@@ -185,6 +186,7 @@
+ #if BUILDFLAG(IS_CHROMEOS)
+ #include "chrome/browser/policy/system_features_disable_list_policy_handler.h"
+ #include "components/policy/core/common/policy_pref_names.h"
++#include "components/tabs/public/tab_interface.h"
+ #include "ui/display/screen.h"
+ #else
+ #include "chrome/browser/ui/webui/signin/signin_ui_error.h"
+@@ -2180,6 +2182,16 @@
+                          kMoreToolsMenuItem);
+ 
+   AddSeparator(ui::NORMAL_SEPARATOR);
++  // Slick: telling us that blocking goes wrong on this site.
++  if (tabs::TabInterface* const tab = browser_->GetActiveTabInterface();
++      tab && slick::report::FormFor(tab->GetContents()->GetLastCommittedURL())
++                 .is_valid()) {
++    AddItemWithStringIdAndVectorIcon(this, IDC_SLICK_REPORT, IDS_SLICK_REPORT,
++                                     features::IsRoundedIconsEnabled()
++                                         ? vector_icons::kFeedbackIcon
++                                         : vector_icons::kFeedbackOldIcon);
++  }
++
+ // The help submenu is only displayed on official Chrome builds. As the
+ // 'About' item has been moved to this submenu, it's reinstated here for
+ // Chromium builds.
+--- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
++++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
+@@ -48,6 +48,7 @@
+ #include "chrome/browser/ui/webui/ntp_tiles_internals_ui.h"
+ #include "chrome/browser/ui/webui/omnibox_internals/omnibox_internals_ui.h"
+ #include "chrome/browser/slick/flow/flow_ui.h"
++#include "chrome/browser/slick/report/report_ui.h"
+ #include "chrome/browser/ui/webui/onboarding/onboarding_page_ui.h"
+ #include "chrome/browser/ui/webui/policy/policy_ui.h"
+ #include "chrome/browser/ui/webui/predictors/predictors_ui.h"
+@@ -436,6 +437,7 @@
+   map.AddWebUIConfig(std::make_unique<ManagedUserProfileNoticeUIConfig>());
+   map.AddWebUIConfig(std::make_unique<HeliumOnboardingPageConfig>());
+   map.AddWebUIConfig(std::make_unique<slick::flow::FlowUIConfig>());
++  map.AddWebUIConfig(std::make_unique<slick::report::ReportUIConfig>());
+   map.AddWebUIConfig(std::make_unique<ProfileCustomizationUIConfig>());
+   map.AddWebUIConfig(std::make_unique<ProfilePickerUIConfig>());
+ #endif  //  !BUILDFLAG(IS_CHROMEOS) && !BUILDFLAG(IS_ANDROID)

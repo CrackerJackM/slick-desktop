@@ -153,6 +153,21 @@ with sync_playwright() as p:
         assert not after & set(ports), 'still listening after Cancel'
         return {'title': pg.title(), 'left': left, 'listening': ports}
 
+    @step('15_report')
+    def _():
+        if not MAC:
+            import pyautogui
+            tab('https://www.nasa.gov/history/', 6); pyautogui.hotkey('alt', 'f'); time.sleep(2); shot('15_menu')
+            pyautogui.press('esc'); time.sleep(1)
+        pg = tab('chrome://report/?site=slick-test.example&path=%2F', 3)
+        assert not pg.is_enabled('#send-report'), 'can send before choosing what is wrong'
+        pg.click('input[value=notBlocked]'); pg.fill('#note', 'Automatic test of a new build')
+        shot('15_report')
+        pg.click('#send-report')
+        pg.wait_for_function("!document.getElementById('sent').hidden || document.getElementById('outcome').textContent", timeout=30000)
+        assert pg.is_visible('#sent'), pg.locator('#outcome').inner_text()
+        return 'sent'
+
     spot = {}
     @step('09_store_page')
     def _():

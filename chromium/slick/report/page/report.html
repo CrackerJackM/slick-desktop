@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report a problem</title>
+<link rel="stylesheet" href="flow.css">
+<link rel="stylesheet" href="report.css">
+<script src="report.js" defer></script>
+</head>
+<body>
+<main>
+  <form id="form">
+    <h1>Report a problem</h1>
+    <p id="about"></p>
+    <fieldset id="kinds">
+      <legend>What's wrong?</legend>
+      <label><input type="radio" name="kind" value="notBlocked">Ads or pop-ups get through</label>
+      <label><input type="radio" name="kind" value="redirects">It sends me to another site</label>
+      <label><input type="radio" name="kind" value="tooMuch">The site is broken or something is missing</label>
+    </fieldset>
+    <textarea id="note" rows="3" maxlength="500" placeholder="What did you click or see? (optional)" aria-label="What did you click or see? Optional"></textarea>
+    <label id="page-label" hidden><input type="checkbox" id="with-page">Include which page</label>
+    <p id="page" class="hint" hidden></p>
+    <p class="hint">Sends the site, what you chose above, and the versions of Slick and its ad blocker. No account, name or device ID goes with it, and your internet address isn't kept.</p>
+    <div class="row"><button id="send-report" class="primary" disabled>Send</button><span id="outcome" role="status"></span></div>
+  </form>
+  <section id="sent" hidden>
+    <h1 tabindex="-1">Sent. Thank you.</h1>
+    <p>Reports like yours are how blocking gets fixed.</p>
+    <div class="row"><button id="done" class="primary">Done</button></div>
+  </section>
+  <section id="nothing" hidden>
+    <h1>Report a problem</h1>
+    <p>Go to the site that has the problem, then open the menu and choose Report a problem.</p>
+  </section>
+</main>
+</body>
+</html>
