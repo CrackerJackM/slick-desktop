@@ -130,6 +130,27 @@ with sync_playwright() as p:
         assert set(got.values()) == {'blocked'}, got
         return {'ad scripts': got, 'test page says': score}
 
+    @step('11_ad_test_page')
+    def _():
+        # What each request of the ad blocker test page really gets.
+        pg = ctx.new_page(); seen = {}
+        host = lambda r: r.url.split('/')[2]
+        pg.on('requestfailed', lambda r: seen.__setitem__(host(r), str(r.failure)))
+        def answered(r):
+            try: seen[host(r)] = '%s %s server=%s sw=%s %s' % (r.status, r.url[:90], r.server_addr(), r.from_service_worker, dict(list(r.headers.items())[:4]))
+            except Exception as e: seen[host(r)] = 'answered, ' + str(e)[:80]
+        pg.on('response', answered)
+        pg.goto('https://adblock.turtlecute.org/', timeout=60000); pg.bring_to_front(); time.sleep(30)
+        shot('11_ad_test_page')
+        score = re.findall(r'\d+ (?:not )?blocked', pg.locator('body').inner_text())
+        ask = """async hosts => { const out = {}; for (const h of hosts) for (const method of ['HEAD', 'GET'])
+          out[method + ' ' + h] = await fetch('https://' + h + '/fakepage.html', {method, mode: 'no-cors', signal: AbortSignal.timeout(8000)})
+            .then(r => [r.type, r.status, r.redirected, r.url].join(' '), e => e.name + ': ' + e.message); return out }"""
+        hosts = ['static.criteo.net', 'cdn.taboola.com', 'googleads.g.doubleclick.net', 'www.google-analytics.com', 'example.com']
+        there = pg.evaluate(ask, hosts)
+        elsewhere = tab('https://example.org/', 3).evaluate(ask, hosts)
+        return {'score': score, 'requests': seen, 'asked there': there, 'asked elsewhere': elsewhere}
+
     @step('12_version')
     def _(): return tab('chrome://version/', 2).locator('body').inner_text()[:400]
 
