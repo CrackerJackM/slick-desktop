@@ -449,7 +449,16 @@ function serve(folder, port, ready) {
       if (type) res.setHeader('Content-Type', type);
       // Whoever got an answer before finishing the question is done here.
       if (!req.complete) res.setHeader('Connection', 'close');
-      res.writeHead(code, { 'Content-Length': b.length }); res.end(b);
+      res.writeHead(code, { 'Content-Length': b.length });
+      if (b.length <= 65536) return void res.end(b);
+      // In pieces, or Windows takes the whole answer into its own memory at once
+      // and the place in the queue is given back before anyone has read it.
+      let at = 0;
+      const more = () => {
+        while (at < b.length) if (!res.write(b.subarray(at, at += 65536))) return;
+        res.off('drain', more); res.end();
+      };
+      res.on('drain', more); more();
     };
     try {
       const url = new URL(req.url, 'http://x');
