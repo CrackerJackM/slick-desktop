@@ -5,7 +5,7 @@ on:
     inputs:
       run_id: { description: Run that made the installer, required: true }
       see_through: { description: Preview the background fix on an older build, default: '' }
-      only: { description: Run only steps whose name matches this, default: '' }
+      only: { description: 'Run only steps whose name matches this, or sync for the two-computer test', default: '' }
       os: { description: windows or mac, default: windows }
 permissions:
   contents: read
@@ -51,15 +51,17 @@ jobs:
         shell: pwsh
         run: try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "could not change the screen size" }; exit 0
       - name: Click through it
+        if: inputs.only != 'sync'
         shell: bash
         run: python3 -X utf8 chromium/slick/tests/smoke.py "$EXE" shots
-      - if: always() && inputs.only == ''
+      - if: always() && (inputs.only == '' || inputs.only == 'sync')
         uses: actions/setup-node@v4
         with: { node-version: 24 }
       - name: Two computers, one account
-        if: always() && inputs.only == ''
+        timeout-minutes: 14
+        if: always() && (inputs.only == '' || inputs.only == 'sync')
         shell: bash
-        run: python3 -X utf8 chromium/slick/tests/sync_smoke.py "$EXE" shots/sync
+        run: mkdir -p shots && python3 -X utf8 chromium/slick/tests/sync_smoke.py "$EXE" shots/sync
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "smoke-${{ inputs.os }}", path: shots/ }

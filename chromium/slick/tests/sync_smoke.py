@@ -1,6 +1,6 @@
 """Two copies of a built Slick, one account, a throwaway account server on this machine.
 usage: sync_smoke.py <path to the browser> <output folder>"""
-import json, os, subprocess, sys, tempfile, time, traceback, urllib.request
+import faulthandler, json, os, subprocess, sys, tempfile, time, traceback, urllib.request
 from pathlib import Path
 import mss, mss.tools
 from playwright.sync_api import sync_playwright
@@ -17,6 +17,7 @@ data = work / 'server'
 server = subprocess.Popen(['node', str(here / 'tls.js'), str(data), str(work / 'key.pem'), str(work / 'cert.pem')], stdout=subprocess.PIPE, text=True)
 assert server.stdout.readline().strip() == 'ready', 'no server'
 results, failed = {}, False
+faulthandler.dump_traceback_later(720, exit=True)  # says where it hung
 
 def shot(name):
     with mss.mss() as s:
@@ -29,7 +30,7 @@ class Computer:
     def start(self):
         port = 9340 + self.n
         self.proc = subprocess.Popen([exe, f'--remote-debugging-port={port}', f'--user-data-dir={self.profile}', '--window-size=1200,900',
-            f'--window-position={self.n * 60},0', '--no-default-browser-check', '--use-mock-keychain', '--ignore-certificate-errors',
+            f'--window-position={self.n * 60},0', '--no-default-browser-check', '--enable-logging', '--vmodule=*private_sync*=2,*sync_vault*=2,*slick*=2', '--use-mock-keychain', '--ignore-certificate-errors',
             '--host-resolver-rules=MAP slick.scrambl.duckdns.org:443 127.0.0.1:8443'])
         for _ in range(60):
             try: json.load(urllib.request.urlopen(f'http://127.0.0.1:{port}/json/version')); break
@@ -58,6 +59,9 @@ class Computer:
 def explain(c):
     """What a failure needs, in the output folder. Only test data is in here."""
     n = c.n
+    try: (out / f'why-{n}-browser-log.txt').write_bytes((c.profile / 'chrome_debug.log').read_bytes()[-400000:])
+    except Exception as e: print('log:', e)
+    print('explaining', n, flush=True)
     try: (out / f'why-{n}-stored.json').write_text(json.dumps(c.tab(PAGE).evaluate("async () => ({local: await chrome.storage.local.get(), session: Object.keys(await chrome.storage.session.get())})"), indent=1))
     except Exception as e: print('stored:', e)
     for name, url in (('sync', 'chrome://sync-internals/'), ('settings', 'chrome://settings/syncSetup')):
@@ -82,9 +86,9 @@ def step(name):
         except Exception: pass
         print(name, '->', results[name], flush=True)
         if failed:
-            for c in (one, two): c and explain(c)
             log = Path(str(data) + '-log.txt')
             if log.exists(): (out / 'why-server.txt').write_text(log.read_text())
+            for c in (one, two): c and explain(c)
     return wrap
 
 with sync_playwright() as p:
