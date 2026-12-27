@@ -1,0 +1,16 @@
+--- a/extensions/browser/extension_registrar.cc
++++ b/extensions/browser/extension_registrar.cc
+@@ -625,6 +625,13 @@ void ExtensionRegistrar::AddComponentExtension(const Extension* extension) {
+   if (!IsExtensionEnabled(extension->id()))
+     return;
+ 
++  // Slick: what follows also forgets which events wake the extension. A service
++  // worker only says so when it is first registered, so after a restart nothing
++  // would ever wake it again. The Slick account's worker is one.
++  if (BackgroundInfo::IsServiceWorkerBased(extension)) {
++    return;
++  }
++
+   // ContentSettingsStore::RegisterExtension is only called for default
+   // components on the first run with a fresh profile. All restarts of the
+   // browser after that do not call it. This causes ContentSettingsStore's

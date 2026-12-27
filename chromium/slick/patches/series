@@ -14,3 +14,4 @@ slick/slick-flow.patch
 slick/slick-report.patch
 slick/slick-account.patch
 slick/slick-no-url-collection.patch
+slick/slick-worker-events.patch

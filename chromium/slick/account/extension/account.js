@@ -303,3 +303,5 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   if (account?.token) drawStatus(account); else home();
 });
 home();
+// Looks for changes now, not at the next half minute.
+saved().then(account => { if (account?.token) chrome.runtime.sendMessage('changed').catch(() => {}); });

@@ -64,3 +64,4 @@ chrome/browser/resources/component_extension_resources.grd
 extensions/common/extension_features.cc
 components/unified_consent/unified_consent_service.cc
 components/unified_consent/url_keyed_data_collection_consent_helper.cc
+extensions/browser/extension_registrar.cc
