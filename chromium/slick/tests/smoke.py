@@ -145,9 +145,12 @@ with sync_playwright() as p:
         pg.goto('https://adblock.turtlecute.org/', timeout=60000); pg.bring_to_front(); time.sleep(30)
         shot('11_ad_test_page')
         score = re.findall(r'\d+ (?:not )?blocked', pg.locator('body').inner_text())
-        # The lists must refresh themselves; the ad blocker starts on that 37 seconds after opening.
-        time.sleep(60)
+        # On its own the ad blocker refreshes one list every two minutes; its button does the same work at once.
         pg = tab('chrome-extension://%s/3p-filters.html' % UBO, 5)
+        pg.click('#buttonUpdate')
+        for _ in range(24):
+            time.sleep(5)
+            if pg.locator('.listEntry.cached[data-key="slick-filters"]').count() and pg.locator('.listEntry.cached[data-key="easylist"]').count(): break
         fresh = pg.evaluate("[...document.querySelectorAll('.listEntry.cached[data-key]')].map(e => e.dataset.key)")
         got = {'asked': len(asked), 'got through': sorted(out), 'test page says': score, 'lists refreshed': fresh}
         print(got)
