@@ -39,8 +39,9 @@ function explain(e, kind) {
 // Runs one action at a time and keeps its button from being pressed twice.
 async function run(button, outcome, kind, doing, work) {
   if (busy) return;
-  busy = true; $(button).disabled = true; say(outcome, doing, false);
-  try { await work(); say(outcome, ''); } catch (e) { say(outcome, typeof e === 'string' ? e : explain(e, kind)); }
+  busy = true; $(button).disabled = true;
+  say(outcome, doing, false);
+  try { await work(); if ($(outcome).textContent === doing) say(outcome, ''); } catch (e) { say(outcome, typeof e === 'string' ? e : explain(e, kind)); }
   busy = false; $(button).disabled = false;
 }
 
@@ -78,10 +79,13 @@ const system = () => /Mac/.test(navigator.userAgent) ? 'Mac' : /Windows/.test(na
 const sealDevice = async (key, name) =>
     s.sealText(await s.deviceKey(key), 'device', JSON.stringify({name, system: system()}).padEnd(256));
 
-async function keep(name, device, key, {token, device: id}) {
+// `fresh`: whatever this computer synced with before was something else.
+async function keep(name, device, key, {token, device: id}, made = false) {
   await navigator.locks.request('account', async () => {
+    const before = await saved();
+    const fresh = made || before?.name !== name || before.sync === 'blocked' || !!before.fresh;
     await memory.set({key: s.b64(key)});
-    await local.set({account: {name, token, id, device}});
+    await local.set({account: {name, token, id, device, fresh}});
   });
   chrome.runtime.sendMessage('changed').catch(() => {});
 }
@@ -99,7 +103,11 @@ async function openWithPassword(name, password) {
   return {user, auth: p.proof, key: await s.unseal(p.wrap, 'key by password', s.unb64(box))};
 }
 
-function showCode(code) {
+// The code is shown before it takes effect, so a lost answer can't leave
+// someone with a code they never saw. `send` runs once they saved it.
+let pending = null;
+function showCode(code, send, back) {
+  pending = {send, back, tried: false};
   $('recovery').textContent = code.slice(0, 19) + '\n' + code.slice(20);
   say('copy-outcome', '');
   show('saving');
@@ -111,17 +119,16 @@ $('enter').addEventListener('submit', event => {
   run('go', 'enter-outcome', mode, mode === 'signin' ? 'Signing in' : 'Working on it', async () => {
     const name = s.cleanName($('name').value), password = $('password').value, device = $('device').value.trim() || system();
     if (!s.nameFits(name)) throw 'Account names are 3 to 64 letters, numbers, dots, dashes or underscores.';
-    let code;
     if (mode === 'signin') {
       const {user, auth, key} = await openWithPassword(name, password);
       await keep(name, device, key, await call('POST', 'signin', {json: {user, auth, device: await sealDevice(key, device)}}));
+      clear();
+      await home();
     } else if (mode === 'create') {
       checkPassword(name, password, $('again').value);
-      const key = s.newKey(), locks = await freshLocks(name, password, key);
-      const {auth, rauth, box, rbox} = locks;
-      await keep(name, device, key, await call('POST', 'signup', {json: {invite: $('invite').value, user: await s.userId(name),
-        auth, rauth, box, rbox, device: await sealDevice(key, device)}}));
-      code = locks.code;
+      const key = s.newKey(), {code, auth, rauth, box, rbox} = await freshLocks(name, password, key);
+      const json = {invite: $('invite').value, user: await s.userId(name), auth, rauth, box, rbox, device: await sealDevice(key, device)};
+      showCode(code, again => finish('signup', json, again, answer => keep(name, device, key, answer, true)), 'enter');
     } else {
       const old = s.cleanCode($('code').value);
       if (!old) throw 'A recovery code is 32 letters and numbers.';
@@ -129,14 +136,26 @@ $('enter').addEventListener('submit', event => {
       const user = await s.userId(name), r = await s.fromCode(name, old);
       const {rbox} = await call('POST', 'recover', {json: {user, rauth: r.proof}});
       const key = await s.unseal(r.wrap, 'key by code', s.unb64(rbox)), locks = await freshLocks(name, password, key);
-      await keep(name, device, key, await call('POST', 'password', {json: {user, rauth: r.proof, newAuth: locks.auth, newBox: locks.box,
-        newRauth: locks.rauth, newRbox: locks.rbox, device: await sealDevice(key, device)}}));
-      code = locks.code;
+      const json = {user, rauth: r.proof, newAuth: locks.auth, newBox: locks.box, newRauth: locks.rauth, newRbox: locks.rbox,
+        device: await sealDevice(key, device)};
+      showCode(locks.code, again => finish('password', json, again, answer => keep(name, device, key, answer)), 'enter');
     }
-    for (const id of ['password', 'again', 'code', 'invite']) $(id).value = '';
-    if (code) showCode(code); else await home();
   });
 });
+function clear() {
+  for (const id of ['password', 'again', 'code', 'invite']) $(id).value = '';
+  $('change').reset(); $('remove').reset();
+}
+// After an answer that got lost, the request may have gone through already.
+// Signing in with the new password tells.
+async function finish(where, json, again, use) {
+  let answer;
+  if (again) {
+    try { answer = await call('POST', 'signin', {json: {user: json.user, auth: json.newAuth || json.auth, device: json.device}}); }
+    catch (e) { if (e.why !== 'wrong') throw e; }
+  }
+  await use(answer || await call('POST', where, {json}));
+}
 $('to-signin').onclick = () => setMode('signin');
 $('to-create').onclick = () => setMode('create');
 $('to-recover').onclick = () => setMode('recover');
@@ -145,7 +164,21 @@ $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('recovery').textContent.replace('\n', '-')); say('copy-outcome', 'Copied', false); }
   catch { say('copy-outcome', 'Select the code and copy it.'); }
 };
-$('saved-it').onclick = () => { $('recovery').textContent = ''; home(); };
+$('saved-it').onclick = () => run('saved-it', 'copy-outcome', mode, 'Working on it', async () => {
+  const {send, back, tried} = pending;
+  pending.tried = true;
+  try { await send(tried); } catch (e) {
+    // Without an answer the same code may be in force, so keep it on screen.
+    if (!(e instanceof ServerError) || e.code === 0 || e.code >= 500) throw e;
+    pending = null; $('recovery').textContent = '';
+    show(back);
+    say(back === 'enter' ? 'enter-outcome' : 'change-outcome', explain(e, back === 'enter' ? mode : 'other') + ' That recovery code is not in use.');
+    return;
+  }
+  pending = null; $('recovery').textContent = '';
+  clear();
+  await home();
+});
 
 // ---- Signed in ----
 function ago(ms) {
@@ -160,7 +193,10 @@ const STATUS = {
   trouble: "Syncing isn't working right now. Slick keeps trying.",
 };
 function drawStatus(account) {
-  $('status').textContent = STATUS[account.last] || (account.done ? `In step. Last synced ${ago(account.when)}.` : 'Setting up. This can take a minute.');
+  $('status').textContent = account.sync === 'blocked' ?
+      "Syncing stopped, because the server's copy doesn't match what this computer saw before. Sign out and in again to start over from the server's copy. Nothing on this computer is removed." :
+      STATUS[account.last] || (account.sync === 'active' ? `In step. Last synced ${ago(account.when || Date.now())}.` :
+      account.sync === 'paused' ? STATUS.trouble : 'Setting up. This can take a minute.');
 }
 
 async function home() {
@@ -219,7 +255,7 @@ async function forget(everything) {
     const account = await saved();
     await memory.remove('key'); await local.remove('names');
     if (everything || !account) await local.remove('account');
-    else await local.set({account: {name: account.name, device: account.device, token: null}});
+    else await local.set({account: {name: account.name, device: account.device, sync: account.sync, fresh: account.fresh, token: null}});
   });
   chrome.runtime.sendMessage('changed').catch(() => {});
 }
@@ -244,10 +280,8 @@ $('change').addEventListener('submit', event => {
     const {name, device} = await saved();
     checkPassword(name, $('new').value, $('new-again').value);
     const {user, auth, key} = await openWithPassword(name, $('old').value), locks = await freshLocks(name, $('new').value, key);
-    await keep(name, device, key, await call('POST', 'password', {json: {user, auth, newAuth: locks.auth, newBox: locks.box,
-      newRauth: locks.rauth, newRbox: locks.rbox, device: await sealDevice(key, device)}}));
-    $('change').reset();
-    showCode(locks.code);
+    const json = {user, auth, newAuth: locks.auth, newBox: locks.box, newRauth: locks.rauth, newRbox: locks.rbox, device: await sealDevice(key, device)};
+    showCode(locks.code, again => finish('password', json, again, answer => keep(name, device, key, answer)), 'change');
   });
 });
 $('remove').addEventListener('submit', event => {

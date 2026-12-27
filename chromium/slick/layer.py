@@ -281,10 +281,13 @@ def layer_account(helium):
     edit(sync / 'private_sync_coordinator.h', """  // Running sync.
   void OnCheckpointAdvanced(""", """  // Slick: sets up sync for whoever is signed in to a Slick account.
   void FollowSlickAccount();
-  void OnSlickVaultsListed(ProviderResponse response);
+  // Tells Slick's own page how sync is doing, when that changed.
+  void TellSlickAccount();
 
   // Running sync.
   void OnCheckpointAdvanced(""")
+    edit(sync / 'private_sync_coordinator.h', "  std::optional<std::string> provider_message_;\n",
+         "  std::optional<std::string> provider_message_;\n  // Slick: what TellSlickAccount() said last.\n  std::string told_slick_;\n")
     cc = sync / 'private_sync_coordinator.cc'
     edit(cc, '#include "chrome/browser/profiles/profile_keyed_service_factory.h"\n',
          '#include "chrome/browser/profiles/profile_keyed_service_factory.h"\n#include "chrome/browser/slick/account/account_id.h"\n')
@@ -339,33 +342,40 @@ void PrivateSyncCoordinator::FollowSlickAccount() {
     return;
   }
 
-  std::optional<private_sync_prefs::Configuration> configuration =
-      private_sync_prefs::ReadConfiguration(*prefs_);
-  if (!configuration) {
+  if (!private_sync_prefs::IsConfigured(*prefs_)) {
     // Also starts over after a setup that failed halfway.
     SelectProvider(kSlickAccountProviderId);
-  } else if (configuration->provider_id == kSlickAccountProviderId) {
-    // Someone may have signed in to another account.
-    providers_->ListVaults(
-        kSlickAccountProviderId,
-        base::BindOnce(&PrivateSyncCoordinator::OnSlickVaultsListed,
-                       weak_ptr_factory_.GetWeakPtr()));
+  } else {
+    // The extension just started or signed in, so it has yet to hear.
+    told_slick_.clear();
+    TellSlickAccount();
   }
 }
 
-void PrivateSyncCoordinator::OnSlickVaultsListed(ProviderResponse response) {
+void PrivateSyncCoordinator::TellSlickAccount() {
   std::optional<private_sync_prefs::Configuration> configuration =
       private_sync_prefs::ReadConfiguration(*prefs_);
-  if (!response.has_value() || busy_ || !configuration ||
+  if (setup_ || !configuration ||
       configuration->provider_id != kSlickAccountProviderId ||
-      std::ranges::any_of(response->vaults, [&](const auto& vault) {
-        return vault.uuid == configuration->vault_uuid;
-      })) {
+      providers_->GetProviderState(kSlickAccountProviderId) !=
+          ProviderState::kReady) {
     return;
   }
 
-  Disconnect();
-  SelectProvider(kSlickAccountProviderId);
+  const mojom::PrivateSyncStatusPtr status = BuildStatus();
+  std::string now = status->blocked ? "blocked"
+                    : status->state == mojom::PrivateSyncState::kActive
+                        ? "active"
+                    : status->state == mojom::PrivateSyncState::kStarting
+                        ? "starting"
+                        : "paused";
+  if (now == told_slick_) {
+    return;
+  }
+
+  told_slick_ = now;
+  providers_->ReadObject(kSlickAccountProviderId, configuration->vault_uuid,
+                         kSlickStatusObject + now, 1, base::DoNothing());
 }
 """)
     edit(cc, """    TriggerRefresh();
@@ -382,6 +392,29 @@ void PrivateSyncCoordinator::OnSlickVaultsListed(ProviderResponse response) {
   FollowSlickAccount();
 }
 """)
+    edit(cc, """void PrivateSyncCoordinator::NotifyStatusChanged() {
+""", """void PrivateSyncCoordinator::NotifyStatusChanged() {
+  TellSlickAccount();
+""")
+    edit(cc, """                                            const std::string& vault_uuid) {
+  std::optional<private_sync_prefs::Configuration> configuration =
+      private_sync_prefs::ReadConfiguration(*prefs_);
+""", """                                            const std::string& vault_uuid) {
+  std::optional<private_sync_prefs::Configuration> configuration =
+      private_sync_prefs::ReadConfiguration(*prefs_);
+  // Slick: only the person signing in to another account does this. A server
+  // that merely claims to hold another vault can't, because letting go also
+  // forgets what protects against old data being passed off as new.
+  if (provider_id == kSlickAccountProviderId && vault_uuid == kSlickStartOver) {
+    ResetSetup(PrivateSyncError::kNone);
+    if (configuration && configuration->provider_id == provider_id) {
+      Disconnect();
+    }
+    return;
+  }
+
+""")
+    edit(cc, '#include "base/functional/bind.h"\n', '#include "base/functional/bind.h"\n#include "base/functional/callback_helpers.h"\n')
 
 
 def layer_macos(repo):

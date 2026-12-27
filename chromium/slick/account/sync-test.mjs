@@ -62,6 +62,8 @@ await one.ask('WriteObject', obj('envelope', {data: env}));
 is('setup not finished yet', [!!(await one.memory.get('key')).key, !!(await one.local.get('account')).account.done], [true, false]);
 is('missing object', (await one.ask('ReadObject', obj('head'))).failure, {error: 'NOT_FOUND'});
 const w = (await one.ask('WriteObject', obj('head', {data: buf('first')}))).success;
+is('the browser is not finished before it says so', !!(await one.memory.get('key')).key, true);
+await one.ask('ReadObject', obj('slick-status-active'));
 is('finished, and the account key is gone', [(await one.memory.get('key')).key, (await one.local.get('account')).account.done], [undefined, true]);
 is('second first write', (await one.ask('WriteObject', obj('head', {data: buf('x')}))).failure, {error: 'CONFLICT'});
 
@@ -77,6 +79,7 @@ is('unlocks the same key', s.b64((await two.ask('UnwrapKey', {vaultUuid, keyEnve
 const r2 = (await two.ask('ReadObject', obj('head'))).success;
 is('reads what 1 wrote', str(r2.data), 'first');
 is('too big for the browser', (await two.ask('ReadObject', obj('head', {maxBytes: 2}))).failure, {error: 'INVALID_DATA'});
+await two.ask('ReadObject', obj('slick-status-active'));
 await two.look(); two.changed.length = 0; two.states.length = 0;
 
 // ---- A change on 1 reaches 2 ----

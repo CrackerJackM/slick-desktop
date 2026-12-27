@@ -21,7 +21,8 @@ from the platform's own library.
   vault's name, about `vault name|<uuid>`) and `devices` (computers' names, about `device`).
 
 The browser's sync engine encrypts everything with its own random 256-bit vault key before the account code sees it.
-Its chain of commits lets a computer notice a server that rolls back or forks the data.
+Its chain of commits lets a computer notice a server that rolls back or forks the data. Syncing then stops until the
+person signs out and in again.
 
 ## What the server has
 
@@ -56,4 +57,5 @@ HTTPS, under `/account/v1/`. Except for the first five, `Authorization: Bearer <
 | `POST shift`, `GET shift`, `POST shift-done` | Quick Shift messages, already sealed for one device; kept 30 days at most |
 
 Accounts need a one-time invite code (`node accounts.js invite <folder>`), so strangers can't fill the server.
-Wrong passwords are limited per sender and per account each hour.
+Wrong passwords are limited per sender and, much more loosely, per account each hour. Large and unfinished requests are
+limited per sender or account, and dropped when they stall.

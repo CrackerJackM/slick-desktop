@@ -16,13 +16,18 @@ import {b64, seal, sealText, unb64, unseal, vaultKey} from './seal.js';
 const api = (globalThis.browser ?? chrome).syncVaultProvider;
 const local = chrome.storage.local, memory = chrome.storage.session;
 const PAGE = 'account.html';
+// Tells the browser to let go of the vault it had, because the person signed in
+// to another account. Also in account_id.h.
+const START_OVER = '00000000-0000-4000-8000-736c69636b00';
+const STATUS = 'slick-status-';
 
 const saved = async () => (await local.get('account')).account || null;
 // The page takes the same lock when it signs in or out, so neither undoes the
 // other. With `token`, only while that sign-in is still the current one.
-const note = (change, token) => navigator.locks.request('account', async () => {
+const note = (change, token, forgetKey) => navigator.locks.request('account', async () => {
   const account = await saved();
   if (!account || token && account.token !== token) return false;
+  if (forgetKey) await memory.remove('key');
   await local.set({account: {...account, ...change}});
   return true;
 });
@@ -88,18 +93,19 @@ answer(api.onCreateVaultRequested, async (r, {token}, signal) => {
   await note({vault: r.vaultUuid}, token);
 });
 
-// The browser touches the head only once it can open the vault, so from then on
-// the account key isn't needed here any more.
-async function worked({objectId}, token) {
-  const done = objectId === 'head';
-  if (await note({last: 'ok', when: Date.now(), ...(done ? {done} : {})}, token) && done) await memory.remove('key');
-}
+const worked = token => note({last: 'ok', when: Date.now()}, token);
 
 answer(api.onReadObjectRequested, async (r, {token}, signal) => {
+  if (r.objectId.startsWith(STATUS)) {
+    // Not an object: the browser saying how sync is doing. It only does so once
+    // setup is saved, so the account key isn't needed here any more.
+    await note({done: true, sync: r.objectId.slice(STATUS.length)}, token, true);
+    throw new ServerError(404);
+  }
   const {bytes, headers} = await call('GET', object(r), {token, signal});
   const revision = headers.get('x-revision');
   if (!revision || bytes.byteLength > r.maxBytes) throw new Error('bad object');
-  await worked(r, token);
+  await worked(token);
   return {data: bytes, revision};
 });
 
@@ -107,7 +113,7 @@ answer(api.onWriteObjectRequested, async (r, {token}, signal) => {
   const more = (r.expectedRevision == null ? '' : '&if=' + encodeURIComponent(r.expectedRevision)) +
       (r.retentionEpoch == null ? '' : '&epoch=' + r.retentionEpoch);
   const {rev} = await call('PUT', object(r, more), {token, signal, bytes: r.data});
-  await worked(r, token);
+  await worked(token);
   return {revision: rev};
 });
 
@@ -137,7 +143,7 @@ async function look() {
     if (change !== (account.change || 0) && await note({change}, account.token) && vault) {
       await api.notifyVaultChanged({vaultUuid: vault});
     }
-    if (last === 'offline' || last === 'trouble') await note({last: 'ok'}, account.token);
+    if (last === 'offline') await note({last: 'ok'}, account.token);
   } catch (e) {
     if (e instanceof ServerError && e.code === 401) await signedOut(account.token);
     await note({last: outcome(e)}, account.token);
@@ -148,6 +154,10 @@ chrome.alarms.onAlarm.addListener(look);
 chrome.alarms.get('look').then(a => a || chrome.alarms.create('look', {periodInMinutes: 0.5}));
 async function hello() {
   const account = await saved();
+  if (account?.token && account.fresh) {
+    await api.notifyVaultChanged({vaultUuid: START_OVER});
+    await note({fresh: false}, account.token);
+  }
   if (account) await api.notifyProviderStateChanged({state: account.token ? 'READY' : 'AUTH_REQUIRED'});
 }
 chrome.runtime.onStartup.addListener(() => { hello(); look(); });

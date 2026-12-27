@@ -1,6 +1,6 @@
 // Checks accounts.js over real HTTP: node accounts-test.js
 'use strict';
-process.env.SLICK_WAIT_MS = '300';
+process.env.SLICK_WAIT_MS = '300'; process.env.SLICK_STALL_MS = '1500';
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto'), http = require('http');
 const { open, makeInvites, serve, network, LIMITS } = require('./accounts.js');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slick-accounts-'));
@@ -110,6 +110,30 @@ const code = async (...a) => (await call(...a)).code;
     is('others go on', await code('POST', 'signin', { from: '198.51.100.8', json: { user: B.user, auth: B.auth } }), 200);
     is('a claimed address is ignored', await code('POST', 'signin', { from: '1.1.1.1, 198.51.100.7', json: { user: B.user, auth: B.auth } }), 429);
     is('one home, one sender', [network('2001:db8:1:2:aaaa::1'), network('2001:db8:1:2::9'), network('1.2.3.4')], ['2001:db8:1:2', '2001:db8:1:2', '1.2.3.4']);
+
+    is('recovery code is not slowed by guesses at the password', await code('POST', 'recover', { from: '198.51.100.9', json: { user: B.user, rauth: B.rauth } }), 200);
+
+    const stall = (where, method, headers) => new Promise(ok => {
+      const r = http.request(base + where, { method, headers: { 'Content-Length': 1000, 'X-Forwarded-For': '192.0.2.77', ...headers } });
+      r.on('response', x => { x.resume(); ok({ r, code: x.statusCode }); }); r.on('error', () => {}); r.write('{'); setTimeout(() => ok({ r, code: 'open' }), 150);
+    });
+    const slow = await Promise.all(Array.from({ length: 10 }, () => stall('signin', 'POST')));
+    is('one sender holds six requests open', slow.filter(x => x.code === 'open').length, 6);
+    is('others still get in', await code('POST', 'signin', { from: '192.0.2.78', json: { user: B.user, auth: B.auth } }), 200);
+    await new Promise(r => setTimeout(r, 1800));
+    is('stalled ones are dropped', await code('POST', 'signin', { from: '192.0.2.77', json: { user: B.user, auth: B.auth } }), 200);
+    const ups = await Promise.all(Array.from({ length: 5 }, () => stall(obj('slow'), 'PUT', { Authorization: 'Bearer ' + p.v.token })));
+    is('one account holds two uploads', ups.filter(x => x.code === 'open').length, 2);
+    ups.concat(slow).forEach(x => x.r.destroy());
+    const heavy = crypto.randomBytes(16 * 1024 * 1024); await new Promise(r => setTimeout(r, 100));
+    await code('PUT', obj('heavy', '&epoch=3'), { token: p.v.token, raw: heavy });
+    const downs = await Promise.all(Array.from({ length: 10 }, () => new Promise(ok => {
+      const r = http.get(base + obj('heavy'), { agent: false, headers: { Authorization: 'Bearer ' + p.v.token } }, x => ok({ x, code: x.statusCode })); r.on('error', () => {}); })));
+    is('one account holds four downloads', downs.filter(d => d.code === 200).length, 4);
+    downs.forEach(d => { d.x.on('error', () => {}); });
+    await new Promise(r => setTimeout(r, 3500));
+    is('stalled downloads give way', await code('GET', obj('heavy'), { token: p.v.token }), 200);
+    downs.forEach(d => d.x.destroy());
 
     ip = '192.0.2.5';
     is('delete needs the password', await code('POST', 'delete', { json: { user: B.user, auth: h() } }), 403);

@@ -22,12 +22,15 @@ const LIMITS = {
   devices: 20,
   objects: 20000,
   waiting: 2000,                       // Quick Shift messages waiting for one device
-  uploads: 8,                          // large requests read into memory at the same time
+  uploads: 8, uploadsEach: 2,          // large requests read into memory at the same time, in all and per account
+  downloads: 16, downloadsEach: 4,     // the same for large answers
+  strangers: 60, strangersEach: 6,     // requests being read from people who haven't proved who they are
 };
 const DAY = 86400;
 const SHIFT_LIFE = 30 * DAY;           // same as Quick Shift between devices
 const DEVICE_LIFE = 180 * DAY;         // a device unseen this long must sign in again
 const INVITE_LIFE = 14 * DAY;
+const STALL = Number(process.env.SLICK_STALL_MS || 30000);
 const WAIT = Number(process.env.SLICK_WAIT_MS || 25000);
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -87,16 +90,38 @@ function makeInvites(db, count) {
 // ---- Slowing down guesses. In memory only, scrambled, and forgotten every hour. ----
 class Brakes {
   constructor() { this.fresh(); }
-  fresh() { this.salt = crypto.randomBytes(16); this.counts = new Map(); }
-  key(kind, who) { return crypto.createHmac('sha256', this.salt).update(kind + '\0' + who).digest('base64'); }
-  // Counts one and says whether it is still within `most` this hour.
+  fresh() { this.salt = crypto.randomBytes(16); this.kinds = new Map(); }
+  of(kind) { return this.kinds.get(kind) || this.kinds.set(kind, new Map()).get(kind); }
+  key(who) { return crypto.createHmac('sha256', this.salt).update(who).digest('base64'); }
+  // Counts one and says whether it is still within `most` this hour. A table
+  // that is full stops newcomers instead of letting them go uncounted.
   take(kind, who, most) {
-    const k = this.key(kind, who), n = (this.counts.get(k) || 0) + 1;
-    if (this.counts.size > 100000 && n === 1) return false;
-    this.counts.set(k, n);
+    const counts = this.of(kind), k = this.key(who), n = (counts.get(k) || 0) + 1;
+    if (counts.size >= 100000 && n === 1) return false;
+    counts.set(k, n);
     return n <= most;
   }
-  full(kind, who, most) { return (this.counts.get(this.key(kind, who)) || 0) >= most; }
+  full(kind, who, most) {
+    const counts = this.of(kind), n = counts.get(this.key(who));
+    return n === undefined ? counts.size >= 100000 : n >= most;
+  }
+}
+// How many of something are going on, in all and for one sender or account.
+class Slots {
+  constructor(all, each) { this.all = all; this.each = each; this.open = 0; this.by = new Map(); }
+  // Returns what gives the place back; calling it twice does nothing.
+  take(who) {
+    const n = this.by.get(who) || 0;
+    if (this.open >= this.all || n >= this.each) refuse(503, 'busy');
+    this.open++; this.by.set(who, n + 1);
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false; this.open--;
+      const left = this.by.get(who) - 1;
+      if (left) this.by.set(who, left); else this.by.delete(who);
+    };
+  }
 }
 // One home or phone often has a whole IPv6 /64, so that counts as one sender.
 function network(ip) {
@@ -114,7 +139,8 @@ function serve(folder, port, ready) {
     db.exec('BEGIN IMMEDIATE');
     try { const r = work(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
   };
-  let uploads = 0;
+  const uploads = new Slots(LIMITS.uploads, LIMITS.uploadsEach), downloads = new Slots(LIMITS.downloads, LIMITS.downloadsEach),
+    strangers = new Slots(LIMITS.strangers, LIMITS.strangersEach);
   // Bytes stored are counted once at the start and then kept up to date.
   const usedBy = new Map();
   const count = id => sql(`SELECT (SELECT COALESCE(SUM(LENGTH(data)),0) FROM object WHERE account = ?1)
@@ -141,7 +167,7 @@ function serve(folder, port, ready) {
     for (const id of new Set(touched)) recount(id);
   }
   tidy();
-  const timers = [setInterval(() => brakes.fresh(), 3600e3), setInterval(tidy, 6 * 3600e3)];
+  const timers = [setInterval(() => brakes.fresh(), 3600e3), setInterval(() => { try { tidy(); } catch {} }, 6 * 3600e3)];
   timers.forEach(t => t.unref());
 
   // ---- Reading what was sent ----
@@ -151,16 +177,23 @@ function serve(folder, port, ready) {
     if (said > most) refuse(413, 'size');
     return new Promise((ok, no) => {
       const parts = []; let size = 0;
-      req.on('data', c => { size += c.length; if (size > most) { no(new Refuse(413, 'size')); req.destroy(); } else parts.push(c); });
+      // Someone who stops sending gives up their place.
+      const idle = setTimeout(() => req.destroy(), STALL);
+      req.on('close', () => clearTimeout(idle));
+      req.on('data', c => { idle.refresh(); size += c.length; if (size > most) { no(new Refuse(413, 'size')); req.destroy(); } else parts.push(c); });
       req.on('end', () => ok(Buffer.concat(parts)));
       req.on('error', () => no(new Refuse(400, 'cut')));
       req.on('close', () => no(new Refuse(400, 'cut')));
     });
   }
-  async function big(req, most) {
-    if (uploads >= LIMITS.uploads) refuse(503, 'busy');
-    uploads++;
-    try { return await body(req, most); } finally { uploads--; }
+  async function big(req, most, account) {
+    const done = uploads.take(account);
+    try { return await body(req, most); } finally { done(); }
+  }
+  // Holds a place until the answer is out, and drops whoever stops taking it.
+  function large(res, account, data) {
+    if (data.length > 65536) { res.on('close', downloads.take(account)); res.setTimeout(STALL, () => res.destroy()); }
+    return data;
   }
   async function json(req) {
     // Large uploads may take minutes on a slow line; these few bytes may not.
@@ -196,11 +229,15 @@ function serve(folder, port, ready) {
   // `what` is 'auth' (from the password) or 'rauth' (from the recovery code).
   function check(req, user, given, what) {
     const who = from(req);
-    if (brakes.full('bad', who, 20) || brakes.full('bad user', user, 60)) refuse(429, 'slow');
+    if (brakes.full('bad', who, 20) || what === 'auth' && brakes.full('bad user', user, 600)) refuse(429, 'slow');
     const a = sql('SELECT * FROM account WHERE user = ?').get(user);
     const right = same(given, Buffer.from(a ? a[what] : NOBODY));
     if (!a || !right) {
-      brakes.take('bad', who, 0); brakes.take('bad user', user, 0);
+      brakes.take('bad', who, 0);
+      // Counted per account only where there is one. The limit is high, so that a
+      // stranger who knows a name can't easily keep its owner out, and the
+      // recovery code, which can't be guessed, has none.
+      if (a && what === 'auth') brakes.take('bad user', user, 0);
       refuse(403, 'wrong');
     }
     return a;
@@ -305,13 +342,13 @@ function serve(folder, port, ready) {
       const o = sql('SELECT rev, data FROM object WHERE account = ? AND id = ?').get(d.account, id);
       if (!o) refuse(404, 'none');
       res.setHeader('X-Revision', o.rev);
-      return Buffer.from(o.data);
+      return large(res, d.account, Buffer.from(o.data));
     },
     // ?if=<revision> replaces that revision only; without it the object must not exist yet.
     'PUT object': async (req, url) => {
       const d = device(req), id = objectId(url, d), expected = url.searchParams.get('if'), e = url.searchParams.get('epoch');
       const epoch = e === null ? null : /^\d{1,10}$/.test(e) ? Number(e) : refuse(400, 'field');
-      const data = await big(req, LIMITS.object);
+      const data = await big(req, LIMITS.object, d.account);
       if (!data.length) refuse(400, 'empty');
       const rev = crypto.randomBytes(16).toString('hex');
       tx(() => {
@@ -342,7 +379,7 @@ function serve(folder, port, ready) {
       const d = device(req), to = url.searchParams.get('to') || '';
       const known = () => HEX32.test(to) && to !== d.id && sql('SELECT 1 FROM device WHERE id = ? AND account = ?').get(to, d.account) || refuse(404, 'none');
       known();
-      const data = await big(req, LIMITS.sealed);
+      const data = await big(req, LIMITS.sealed, d.account);
       if (!data.length) refuse(400, 'empty');
       const n = tx(() => {
         device(req); known();
@@ -363,7 +400,7 @@ function serve(folder, port, ready) {
       const m = sql('SELECT n, sender, data FROM shift WHERE target = ? AND n > ? ORDER BY n LIMIT 1').get(d.id, after);
       if (!m) return undefined;
       res.setHeader('X-Number', String(m.n)); res.setHeader('X-Sender', m.sender);
-      return Buffer.from(m.data);
+      return large(res, d.account, Buffer.from(m.data));
     },
     'POST shift-done': async (req) => {
       const d = device(req), v = await json(req);
@@ -402,6 +439,8 @@ function serve(folder, port, ready) {
     return id;
   }
 
+  // Requests without a token.
+  const OPEN = new Set(['signup', 'signin', 'recover', 'password', 'delete']);
   const server = http.createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
     const send = (code, type, data) => {
@@ -418,7 +457,9 @@ function serve(folder, port, ready) {
       const route = url.pathname.startsWith('/account/v1/') && Object.hasOwn(routes, `${req.method} ${url.pathname.slice(12)}`)
         && routes[`${req.method} ${url.pathname.slice(12)}`];
       if (!route) return send(404);
-      const out = await route(req, url, res);
+      const open = OPEN.has(url.pathname.slice(12)) ? strangers.take(from(req)) : null;
+      let out;
+      try { out = await route(req, url, res); } finally { if (open) open(); }
       if (out === undefined) send(204);
       else if (Buffer.isBuffer(out)) send(200, 'application/octet-stream', out);
       else send(200, 'application/json', Buffer.from(JSON.stringify(out)));
@@ -427,7 +468,7 @@ function serve(folder, port, ready) {
       else send(500, 'application/json', Buffer.from('{"why":"server"}'));
     }
   });
-  server.headersTimeout = 10e3; server.requestTimeout = 600e3; server.keepAliveTimeout = 30e3; server.maxConnections = 200;
+  server.headersTimeout = 10e3; server.requestTimeout = 600e3; server.keepAliveTimeout = 30e3; server.maxConnections = 800;
   server.on('close', () => { timers.forEach(clearInterval); db.close(); });
   server.listen(port, '127.0.0.1', () => ready && ready(server.address().port));
   return server;
