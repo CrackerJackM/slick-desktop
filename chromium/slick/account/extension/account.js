@@ -80,12 +80,13 @@ const sealDevice = async (key, name) =>
     s.sealText(await s.deviceKey(key), 'device', JSON.stringify({name, system: system()}).padEnd(256));
 
 // `fresh`: whatever this computer synced with before was something else.
-async function keep(name, device, key, {token, device: id}, made = false) {
+async function keep(name, device, key, {token, device: id}) {
+  const mark = await s.mark(key);
   await navigator.locks.request('account', async () => {
     const before = await saved();
-    const fresh = made || before?.name !== name || before.sync === 'blocked' || !!before.fresh;
+    const fresh = before?.mark !== mark || before.sync === 'blocked' || !!before.fresh;
     await memory.set({key: s.b64(key)});
-    await local.set({account: {name, token, id, device, fresh}});
+    await local.set({account: {name, token, id, device, mark, fresh}});
   });
   chrome.runtime.sendMessage('changed').catch(() => {});
 }
@@ -128,7 +129,7 @@ $('enter').addEventListener('submit', event => {
       checkPassword(name, password, $('again').value);
       const key = s.newKey(), {code, auth, rauth, box, rbox} = await freshLocks(name, password, key);
       const json = {invite: $('invite').value, user: await s.userId(name), auth, rauth, box, rbox, device: await sealDevice(key, device)};
-      showCode(code, again => finish('signup', json, again, answer => keep(name, device, key, answer, true)), 'enter');
+      showCode(code, again => finish('signup', json, again, answer => keep(name, device, key, answer)), 'enter');
     } else {
       const old = s.cleanCode($('code').value);
       if (!old) throw 'A recovery code is 32 letters and numbers.';
@@ -152,7 +153,7 @@ async function finish(where, json, again, use) {
   let answer;
   if (again) {
     try { answer = await call('POST', 'signin', {json: {user: json.user, auth: json.newAuth || json.auth, device: json.device}}); }
-    catch (e) { if (e.why !== 'wrong') throw e; }
+    catch (e) { if (e.why !== 'wrong') { e.unknown = true; throw e; } }
   }
   await use(answer || await call('POST', where, {json}));
 }
@@ -169,7 +170,7 @@ $('saved-it').onclick = () => run('saved-it', 'copy-outcome', mode, 'Working on 
   pending.tried = true;
   try { await send(tried); } catch (e) {
     // Without an answer the same code may be in force, so keep it on screen.
-    if (!(e instanceof ServerError) || e.code === 0 || e.code >= 500) throw e;
+    if (!(e instanceof ServerError) || e.unknown || e.code === 0 || e.code >= 500) throw e;
     pending = null; $('recovery').textContent = '';
     show(back);
     say(back === 'enter' ? 'enter-outcome' : 'change-outcome', explain(e, back === 'enter' ? mode : 'other') + ' That recovery code is not in use.');
@@ -255,7 +256,7 @@ async function forget(everything) {
     const account = await saved();
     await memory.remove('key'); await local.remove('names');
     if (everything || !account) await local.remove('account');
-    else await local.set({account: {name: account.name, device: account.device, sync: account.sync, fresh: account.fresh, token: null}});
+    else await local.set({account: {name: account.name, device: account.device, mark: account.mark, sync: account.sync, fresh: account.fresh, token: null}});
   });
   chrome.runtime.sendMessage('changed').catch(() => {});
 }

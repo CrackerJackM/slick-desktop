@@ -447,8 +447,8 @@ function serve(folder, port, ready) {
       if (res.headersSent || res.destroyed) return;
       const b = data === undefined ? Buffer.alloc(0) : data;
       if (type) res.setHeader('Content-Type', type);
-      // What is left of a refused upload is not worth reading.
-      if (code >= 400 && !req.complete) res.setHeader('Connection', 'close');
+      // Whoever got an answer before finishing the question is done here.
+      if (!req.complete) res.setHeader('Connection', 'close');
       res.writeHead(code, { 'Content-Length': b.length }); res.end(b);
     };
     try {

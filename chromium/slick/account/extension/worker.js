@@ -99,7 +99,7 @@ answer(api.onReadObjectRequested, async (r, {token}, signal) => {
   if (r.objectId.startsWith(STATUS)) {
     // Not an object: the browser saying how sync is doing. It only does so once
     // setup is saved, so the account key isn't needed here any more.
-    await note({done: true, sync: r.objectId.slice(STATUS.length)}, token, true);
+    await note({done: true, vault: r.vaultUuid, sync: r.objectId.slice(STATUS.length)}, token, true);
     throw new ServerError(404);
   }
   const {bytes, headers} = await call('GET', object(r), {token, signal});
@@ -134,7 +134,8 @@ answer(api.onUnwrapKeyRequested, async r => {
 // ---- Hearing about other computers, and finishing a setup that broke off ----
 async function look() {
   const account = await saved();
-  if (!account?.token) return;
+  // `fresh` first needs hello() to tell the browser to start over.
+  if (!account?.token || account.fresh) return;
   try {
     const {change} = await call('GET', `news?change=${account.change || 0}`, {token: account.token});
     const {done, vault, last} = await saved() || {};
@@ -149,7 +150,7 @@ async function look() {
     await note({last: outcome(e)}, account.token);
   }
 }
-chrome.alarms.onAlarm.addListener(look);
+chrome.alarms.onAlarm.addListener(async () => { if ((await saved())?.fresh) await hello(); await look(); });
 // Asked for again each time the worker starts; the same name replaces the old one.
 chrome.alarms.get('look').then(a => a || chrome.alarms.create('look', {periodInMinutes: 0.5}));
 async function hello() {

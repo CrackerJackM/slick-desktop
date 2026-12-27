@@ -135,6 +135,9 @@ const code = async (...a) => (await call(...a)).code;
     is('stalled downloads give way', await code('GET', obj('heavy'), { token: p.v.token }), 200);
     downs.forEach(d => d.x.destroy());
 
+    const early = await new Promise(ok => { const r = http.request(base.replace('v1/', 'health'), { headers: { 'Content-Length': 1000 } }, x => { x.resume(); x.on('close', () => ok(x.headers.connection)); }); r.on('error', () => {}); r.write('x'); });
+    is('an answered, unfinished request is closed', early, 'close');
+
     ip = '192.0.2.5';
     is('delete needs the password', await code('POST', 'delete', { json: { user: B.user, auth: h() } }), 403);
     is('delete', await code('POST', 'delete', { json: { user: B.user, auth: B.auth } }), 204);

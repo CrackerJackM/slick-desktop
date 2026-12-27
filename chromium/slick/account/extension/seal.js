@@ -73,5 +73,7 @@ export async function unseal(key, about, bytes) {
 // Separate keys for separate jobs, all from the account key.
 export const vaultKey = account => expand(account, 'vault');
 export const deviceKey = account => expand(account, 'devices');
+// Tells one account key from another without giving it away.
+export const mark = async account => b64(await expand(account, 'mark'));
 export const sealText = async (key, about, s) => b64(await seal(key, about, text.encode(s)));
 export const unsealText = async (key, about, s) => new TextDecoder().decode(await unseal(key, about, unb64(s)));

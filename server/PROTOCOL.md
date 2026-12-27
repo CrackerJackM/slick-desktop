@@ -18,7 +18,8 @@ from the platform's own library.
 - **Sealing:** `12 random bytes || AES-256-GCM(key, bytes, additional data = V + about)`, tag at the end. The account key is
   sealed twice: with the password wrap (`key by password`) and the recovery wrap (`key by code`).
 - **From the account key:** HKDF with purpose `vault` (locks the sync engine's own key, about `vault key|<uuid>`, and the
-  vault's name, about `vault name|<uuid>`) and `devices` (computers' names, about `device`).
+  vault's name, about `vault name|<uuid>`), `devices` (computers' names, about `device`) and `mark` (kept on the
+  computer only, to notice that another account signed in).
 
 The browser's sync engine encrypts everything with its own random 256-bit vault key before the account code sees it.
 Its chain of commits lets a computer notice a server that rolls back or forks the data. Syncing then stops until the

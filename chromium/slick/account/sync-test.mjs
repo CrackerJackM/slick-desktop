@@ -89,6 +89,18 @@ await two.look(); is('2 hears of it', two.changed, [vaultUuid]);
 is('and reads it', str((await two.ask('ReadObject', obj('head'))).success.data), 'second');
 is('stale write from 2', (await two.ask('WriteObject', obj('head', {data: buf('late'), expectedRevision: r2.revision}))).failure, {error: 'CONFLICT'});
 
+// ---- A new sign-in to the same account still hears of changes ----
+await enter(two, {token: (await two.local.get('account')).account.token, device: 'x'});
+await two.ask('ReadObject', obj('slick-status-active')); await two.look(); two.changed.length = 0;
+const head = (await one.ask('ReadObject', obj('head'))).success.revision;
+await one.ask('WriteObject', obj('head', {data: buf('third'), expectedRevision: head}));
+await two.look(); is('2 hears of it after signing in again', two.changed, [vaultUuid]);
+
+// ---- Another account: start over comes before ready ----
+await two.local.set({account: {...(await two.local.get('account')).account, fresh: true}});
+two.changed.length = 0; two.states.length = 0; await two.look(); await new Promise(r => setTimeout(r, 50));
+is('told to start over, then ready', [two.changed[0], two.states[0], (await two.local.get('account')).account.fresh], ['00000000-0000-4000-8000-736c69636b00', 'READY', false]);
+
 // ---- Trouble ----
 down = true;
 is('offline', (await two.ask('ReadObject', obj('head'))).failure, {error: 'NETWORK_ERROR'});
