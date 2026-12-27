@@ -160,7 +160,13 @@ with sync_playwright() as p:
         import pyautogui
         sent = work / 'shift-photo.bin'; sent.write_bytes(os.urandom(5_000_000))
         saved = Path.home() / 'Downloads' / sent.name; saved.unlink(missing_ok=True)
-        one.flow.bring_to_front(); one.flow.click('#files'); time.sleep(4); shot('4b_picker')
+        one.flow.bring_to_front(); one.flow.click('#files')
+        if sys.platform == 'win32':  # a busy machine can take a while to open it
+            import ctypes
+            for _ in range(60):
+                if ctypes.windll.user32.FindWindowW(None, 'Open'): break
+                time.sleep(1)
+        time.sleep(4); shot('4b_picker')
         if sys.platform == 'darwin': pyautogui.write('/'); time.sleep(2)
         pyautogui.write(str(sent), interval=0.02); time.sleep(1); pyautogui.press('enter'); time.sleep(1)
         if sys.platform == 'darwin': pyautogui.press('enter')
