@@ -90,7 +90,7 @@ is('and reads it', str((await two.ask('ReadObject', obj('head'))).success.data),
 is('stale write from 2', (await two.ask('WriteObject', obj('head', {data: buf('late'), expectedRevision: r2.revision}))).failure, {error: 'CONFLICT'});
 
 // ---- A new sign-in to the same account still hears of changes ----
-await enter(two, {token: (await two.local.get('account')).account.token, device: 'x'});
+const was = (await two.local.get('account')).account; await enter(two, {token: was.token, device: was.id});
 await two.ask('ReadObject', obj('slick-status-active')); await two.look(); two.changed.length = 0;
 const head = (await one.ask('ReadObject', obj('head'))).success.revision;
 await one.ask('WriteObject', obj('head', {data: buf('third'), expectedRevision: head}));
