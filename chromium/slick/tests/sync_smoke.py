@@ -55,6 +55,13 @@ class Computer:
         (out / f'sync-internals-{self.n}-{title}.txt').write_text(pg.locator('body').inner_text(), encoding='utf-8')
         acc = self.tab(PAGE); raise AssertionError(f'computer {self.n} has {self.has(title)} of {title}, wanted {count}. Page: ' + acc.locator('main').inner_text()[:300])
 
+def in_step(pg, seconds=120):  # the page's own rules forbid wait_for_function
+    status = pg.locator('#status')
+    for _ in range(seconds):
+        if 'In step' in (status.text_content() or ''): return
+        time.sleep(1)
+    raise AssertionError('never in step. Page: ' + pg.locator('main').inner_text()[:400])
+
 def step(name):
     def wrap(fn):
         global failed
@@ -78,7 +85,7 @@ with sync_playwright() as p:
         pg.fill('#invite', (data / 'invite.txt').read_text()); pg.fill('#device', 'Computer one'); shot('1_form')
         pg.click('#go'); pg.wait_for_selector('#saving:not([hidden])', timeout=60000)
         shot('1_code'); pg.click('#saved-it')
-        pg.wait_for_function("/In step/.test(document.getElementById('status').textContent)", timeout=120000)
+        in_step(pg)
         return pg.locator('#account').inner_text()[:300]
 
     @step('2_second_computer')
@@ -86,7 +93,7 @@ with sync_playwright() as p:
         global two
         two = Computer(p, 2); two.add('from-two')
         pg = two.tab(PAGE); pg.fill('#name', ' Test.Driver '); pg.fill('#password', PASSWORD); pg.fill('#device', 'Computer two'); pg.click('#go')
-        pg.wait_for_function("/In step/.test(document.getElementById('status').textContent)", timeout=120000)
+        in_step(pg)
         return {'one to two, seconds': two.wait('from-one'), 'two to one, seconds': one.wait('from-two')}
 
     @step('3_later_change')
