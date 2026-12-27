@@ -85,6 +85,7 @@ def step(name):
         try: shot(name)
         except Exception: pass
         print(name, '->', results[name], flush=True)
+        (out / 'results.json').write_text(json.dumps(results, indent=2))
         if failed:
             log = Path(str(data) + '-log.txt')
             if log.exists(): (out / 'why-server.txt').write_text(log.read_text())

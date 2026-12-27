@@ -37,7 +37,7 @@ const now = () => Math.floor(Date.now() / 1000);
 const sha = b => crypto.createHash('sha256').update(b).digest();
 const HEX64 = /^[0-9a-f]{64}$/, HEX32 = /^[0-9a-f]{32}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const OBJECT = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const OBJECT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 class Refuse extends Error { constructor(code, why) { super(why); this.code = code; this.why = why; } }

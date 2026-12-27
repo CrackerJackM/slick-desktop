@@ -71,6 +71,8 @@ const code = async (...a) => (await call(...a)).code;
     is('later piece', await code('PUT', obj('new', '&epoch=2'), { token: A1, raw: 'n' }), 200);
     is('collect', await code('POST', 'collect', { token: A1, json: { uuid, before: 2 } }), 204);
     is('old gone, new and head kept', [await code('GET', obj('big'), { token: A1 }), await code('GET', obj('new'), { token: A1 }), await code('GET', obj('head'), { token: A1 })], [404, 200, 200]);
+    is('the browser names pages in capitals', await code('PUT', obj('A'.repeat(63) + '1', '&epoch=2'), { token: A1, raw: 'x' }), 200);
+    is('capitals are their own object', await code('GET', obj('a'.repeat(63) + '1'), { token: A1 }), 404);
 
     const news = (await call('GET', 'news', { token: A2 })).v;
     is('head writes are counted', news.change, 2);
