@@ -1,0 +1,49 @@
+! Title: Slick filters
+! Expires: 1 day
+! Homepage: https://github.com/CrackerJackM/slick-desktop
+! Description: Fixes for sites people report, and ad and tracking addresses the big lists miss.
+!
+! Every copy of Slick downloads this file again about once a day from the main branch, so a change
+! here reaches everyone without a new build. Test a change before pushing it to main.
+
+! ---- Ad and tracking addresses missing from the default lists. Only when another site loads them,
+! ---- so each company's own site keeps working.
+||adfstat.yandex.ru^$third-party
+||ads-api.tiktok.com^$third-party
+||ads-api.twitter.com^$third-party
+||ads-sg.tiktok.com^$third-party
+||ads.oppomobile.com^$third-party
+||ads.tiktok.com^$third-party
+||adsfs.oppomobile.com^$third-party
+||adtech.yahooinc.com^$third-party
+||an.facebook.com^$third-party
+||analytics.query.yahoo.com^$third-party
+||analytics.s3.amazonaws.com^$third-party
+||analyticsengine.s3.amazonaws.com^$third-party
+||api-adservices.apple.com^$third-party
+||appmetrica.yandex.ru^$third-party
+||bdapi-ads.realmemobile.com^$third-party
+||bdapi-in-ads.realmemobile.com^$third-party
+||books-analytics-events.apple.com^$third-party
+||business-api.tiktok.com^$third-party
+||gemini.yahoo.com^$third-party
+||grs.hicloud.com^$third-party
+||iadsdk.apple.com^$third-party
+||iot-eu-logser.realme.com^$third-party
+||iot-logser.realme.com^$third-party
+||log.byteoversea.com^$third-party
+||log.fc.yahoo.com^$third-party
+||metrika.yandex.ru^$third-party
+||mistat.india.xiaomi.com^$third-party
+||mistat.rus.xiaomi.com^$third-party
+||mistat.xiaomi.com^$third-party
+||notes-analytics-events.apple.com^$third-party
+||offerwall.yandex.net^$third-party
+||tracking.rus.miui.com^$third-party
+||udcm.yahoo.com^$third-party
+||unityads.unity3d.com^$third-party
+||weather-analytics-events.apple.com^$third-party
+
+! ---- The ad blocker answers some blocked requests with an empty stand-in, so that sites don't
+! ---- break. This test page counts any answer as "not blocked". Here, plainly refuse instead.
+@@*$redirect-rule,domain=adblock.turtlecute.org

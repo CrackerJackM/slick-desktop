@@ -10,6 +10,7 @@ os.makedirs(out, exist_ok=True)
 profile = tempfile.mkdtemp(prefix='slick-smoke-')
 MAC = sys.platform == 'darwin'
 EXT = 'eimadpbcbfnmbkopoojfekhnkhdbieeh'  # Dark Reader, a common store extension
+UBO = 'blockjmkbacgjkknlgpkjjiijinjdanf'  # the built-in uBlock Origin
 results = {}
 
 def shot(name):
@@ -130,26 +131,29 @@ with sync_playwright() as p:
         assert set(got.values()) == {'blocked'}, got
         return {'ad scripts': got, 'test page says': score}
 
-    @step('11_ad_test_page')
+    @step('11_ad_lists')
     def _():
-        # What each request of the ad blocker test page really gets.
-        pg = ctx.new_page(); seen = {}
+        # Count what really reached an ad company, whatever the test page makes of it.
+        pg = ctx.new_page(); out = set(); asked = set()
         host = lambda r: r.url.split('/')[2]
-        pg.on('requestfailed', lambda r: seen.__setitem__(host(r), str(r.failure)))
+        pg.on('request', lambda r: r.url.endswith('/fakepage.html') and asked.add(host(r)))
         def answered(r):
-            try: seen[host(r)] = '%s %s server=%s sw=%s %s' % (r.status, r.url[:90], r.server_addr(), r.from_service_worker, dict(list(r.headers.items())[:4]))
-            except Exception as e: seen[host(r)] = 'answered, ' + str(e)[:80]
+            try:
+                if r.url.endswith('/fakepage.html') and r.server_addr(): out.add(host(r))
+            except Exception: pass  # answered inside the browser: blocked
         pg.on('response', answered)
         pg.goto('https://adblock.turtlecute.org/', timeout=60000); pg.bring_to_front(); time.sleep(30)
         shot('11_ad_test_page')
         score = re.findall(r'\d+ (?:not )?blocked', pg.locator('body').inner_text())
-        ask = """async hosts => { const out = {}; for (const h of hosts) for (const method of ['HEAD', 'GET'])
-          out[method + ' ' + h] = await fetch('https://' + h + '/fakepage.html', {method, mode: 'no-cors', signal: AbortSignal.timeout(8000)})
-            .then(r => [r.type, r.status, r.redirected, r.url].join(' '), e => e.name + ': ' + e.message); return out }"""
-        hosts = ['static.criteo.net', 'cdn.taboola.com', 'googleads.g.doubleclick.net', 'www.google-analytics.com', 'example.com']
-        there = pg.evaluate(ask, hosts)
-        elsewhere = tab('https://example.org/', 3).evaluate(ask, hosts)
-        return {'score': score, 'requests': seen, 'asked there': there, 'asked elsewhere': elsewhere}
+        # The lists must refresh themselves; the ad blocker starts on that 37 seconds after opening.
+        time.sleep(60)
+        pg = tab('chrome-extension://%s/3p-filters.html' % UBO, 5)
+        fresh = pg.evaluate("[...document.querySelectorAll('.listEntry.cached[data-key]')].map(e => e.dataset.key)")
+        got = {'asked': len(asked), 'got through': sorted(out), 'test page says': score, 'lists refreshed': fresh}
+        print(got)
+        assert len(asked) > 100 and len(out) < 10, got
+        assert 'slick-filters' in fresh and 'easylist' in fresh, got
+        return got
 
     @step('12_version')
     def _(): return tab('chrome://version/', 2).locator('body').inner_text()[:400]

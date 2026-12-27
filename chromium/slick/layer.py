@@ -17,6 +17,7 @@ so a Helium update can never half-apply. Run it once on a clean checkout:
   python3 layer.py --platform-repo /path/to/helium-macos [--helium /path/to/helium]
 """
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -229,8 +230,30 @@ def layer_helium(helium):
         shutil.copy(SLICK / 'resources' / 'art' / name, art_dir / name)
         for target in targets:
             lines += f'slick_art/{name} {target}\n'
+    shutil.copy(SLICK / 'filters' / 'slick.txt', art_dir / 'filters.txt')
+    lines += 'slick_art/filters.txt third_party/ublock/assets/ublock/slick.txt\n'
     listing.write_text(lines)
     changes.append(f'added {len(art)} Slick art files')
+
+    # 3c. Ad lists. Helium only updates them through its own servers, and only for people who agreed to
+    # that, so in Slick they would stay as old as the build. slick-ad-lists.patch turns uBlock Origin's own
+    # updates back on; here its Helium replacement and that one's switch in settings go away.
+    edit(helium / 'chromium' / 'components' / 'helium_services' / 'helium_services_helpers.cc',
+         """    return ShouldAccessServices(prefs) &&
+            prefs.GetBoolean(prefs::kHeliumUBlockAssetsEnabled);
+""", """    // Slick: uBlock Origin updates its lists itself, for everyone.
+    return false;
+""")
+    edit(helium / 'chromium' / 'chrome' / 'browser' / 'resources' / 'settings' / 'privacy_page' / 'services_page.html',
+         """            <settings-toggle-button id="filterlistToggleButton"
+                pref-key="helium.services.ublock_assets"
+                label="$i18n{heliumUboToggle}"
+                sub-label="$i18n{heliumUboToggleDescription}">
+            </settings-toggle-button>
+""", '')
+    # The build lists that folder again only when this script changes, so name the list's contents in it.
+    lister = helium / 'chromium' / 'third_party' / 'ublock' / 'generate_file_list.py'
+    lister.write_text(lister.read_text() + '\n# Slick filters ' + hashlib.sha256((SLICK / 'filters' / 'slick.txt').read_bytes()).hexdigest() + '\n')
 
     # 4. extensions straight from the Chrome Web Store when Helium's proxy is not in use
     helpers = helium / 'chromium' / 'components' / 'helium_services' / 'helium_services_helpers.cc'

@@ -10,7 +10,7 @@ Usage:
   sparse.py init     rebuild the tree: baseline commit = Helium, second commit = Slick
   sparse.py check    verify every Slick patch applies cleanly on top of Helium
 """
-import subprocess, sys, urllib.request, shutil, re
+import configparser, io, subprocess, sys, urllib.request, shutil, re, zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -45,6 +45,12 @@ def sections(patch_path):
 def fetch(version, path):
     cached = CACHE / path
     if cached.exists():
+        return cached
+    if path.startswith('third_party/ublock/'):  # comes from its own download, not from Chromium
+        dep = configparser.ConfigParser(); dep.read(UP / 'helium' / 'deps.ini'); dep = dep['ublock_origin']
+        with urllib.request.urlopen(dep['url']) as r, zipfile.ZipFile(io.BytesIO(r.read())) as z:
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            cached.write_bytes(z.read(dep['strip_leading_dirs'] + path.removeprefix('third_party/ublock')))
         return cached
     url = f'https://raw.githubusercontent.com/chromium/chromium/{version}/{path}'
     cached.parent.mkdir(parents=True, exist_ok=True)
