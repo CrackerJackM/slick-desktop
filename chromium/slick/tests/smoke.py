@@ -164,7 +164,8 @@ with sync_playwright() as p:
         pg.click('input[value=notBlocked]'); pg.fill('#note', 'Automatic test of a new build')
         shot('15_report')
         pg.click('#send-report')
-        pg.wait_for_function("!document.getElementById('sent').hidden || document.getElementById('outcome').textContent", timeout=30000)
+        pg.locator('#sent:visible, #outcome:not(:empty)').first.wait_for(timeout=30000)  # the page forbids eval, so no wait_for_function
+        shot('15_report_sent')
         assert pg.is_visible('#sent'), pg.locator('#outcome').inner_text()
         return 'sent'
 
