@@ -55,6 +55,15 @@ class Computer:
         (out / f'sync-internals-{self.n}-{title}.txt').write_text(pg.locator('body').inner_text(), encoding='utf-8')
         acc = self.tab(PAGE); raise AssertionError(f'computer {self.n} has {self.has(title)} of {title}, wanted {count}. Page: ' + acc.locator('main').inner_text()[:300])
 
+def explain(c):
+    """What a failure needs, in the output folder. Only test data is in here."""
+    n = c.n
+    try: (out / f'why-{n}-stored.json').write_text(json.dumps(c.tab(PAGE).evaluate("async () => ({local: await chrome.storage.local.get(), session: Object.keys(await chrome.storage.session.get())})"), indent=1))
+    except Exception as e: print('stored:', e)
+    for name, url in (('sync', 'chrome://sync-internals/'), ('settings', 'chrome://settings/syncSetup')):
+        try: pg = c.tab(url); time.sleep(2); (out / f'why-{n}-{name}.txt').write_text(pg.locator('body').inner_text(), encoding='utf-8'); shot(f'why-{n}-{name}')
+        except Exception as e: print(name, e)
+
 def in_step(pg, seconds=120):  # the page's own rules forbid wait_for_function
     status = pg.locator('#status')
     for _ in range(seconds):
@@ -72,6 +81,10 @@ def step(name):
         try: shot(name)
         except Exception: pass
         print(name, '->', results[name], flush=True)
+        if failed:
+            for c in (one, two): c and explain(c)
+            log = Path(str(data) + '-log.txt')
+            if log.exists(): (out / 'why-server.txt').write_text(log.read_text())
     return wrap
 
 with sync_playwright() as p:
