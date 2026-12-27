@@ -163,7 +163,9 @@ function serve(folder, port, ready) {
     try { return await body(req, most); } finally { uploads--; }
   }
   async function json(req) {
-    let v; try { v = JSON.parse((await body(req, LIMITS.json)).toString('utf8')); } catch (e) { if (e instanceof Refuse) throw e; }
+    // Large uploads may take minutes on a slow line; these few bytes may not.
+    const late = setTimeout(() => req.destroy(), 15e3);
+    let v; try { v = JSON.parse((await body(req, LIMITS.json)).toString('utf8')); } catch (e) { if (e instanceof Refuse) throw e; } finally { clearTimeout(late); }
     if (!v || typeof v !== 'object' || Array.isArray(v)) refuse(400, 'json');
     return v;
   }
@@ -425,7 +427,7 @@ function serve(folder, port, ready) {
       else send(500, 'application/json', Buffer.from('{"why":"server"}'));
     }
   });
-  server.headersTimeout = 10e3; server.requestTimeout = 120e3; server.keepAliveTimeout = 30e3; server.maxConnections = 200;
+  server.headersTimeout = 10e3; server.requestTimeout = 600e3; server.keepAliveTimeout = 30e3; server.maxConnections = 200;
   server.on('close', () => { timers.forEach(clearInterval); db.close(); });
   server.listen(port, '127.0.0.1', () => ready && ready(server.address().port));
   return server;
