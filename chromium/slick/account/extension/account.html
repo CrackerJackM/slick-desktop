@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slick account</title>
+<link rel="stylesheet" href="flow.css">
+<link rel="stylesheet" href="account.css">
+<script src="account.js" type="module"></script>
+</head>
+<body>
+<main>
+  <form id="enter" hidden>
+    <h1 id="enter-title">Sign in to Slick</h1>
+    <p id="enter-about"></p>
+    <label class="field" for="name">Account name</label>
+    <input id="name" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required>
+    <div id="code-part">
+      <label class="field" for="code">Recovery code</label>
+      <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="60">
+    </div>
+    <label class="field" for="password" id="password-label">Password</label>
+    <input id="password" type="password" maxlength="256" required>
+    <div id="again-part">
+      <label class="field" for="again">Password again</label>
+      <input id="again" type="password" autocomplete="new-password" maxlength="256">
+    </div>
+    <div id="invite-part">
+      <label class="field" for="invite">Invite code</label>
+      <input id="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40">
+    </div>
+    <label class="field" for="device">This computer's name</label>
+    <input id="device" autocomplete="off" maxlength="40" required>
+    <p id="enter-hint" class="hint"></p>
+    <div class="row"><button id="go" class="primary">Sign in</button><span class="outcome" id="enter-outcome" role="status"></span></div>
+    <p class="ways"><button type="button" class="ghost" id="to-signin">Sign in instead</button><button type="button" class="ghost" id="to-create">Create an account</button><button type="button" class="ghost" id="to-recover">Forgot your password?</button></p>
+  </form>
+
+  <section id="saving" hidden>
+    <h1 tabindex="-1">Save your recovery code</h1>
+    <p>If you forget your password, this code is the only way back in. Nobody at Slick can reset it. Keep it somewhere other than this computer.</p>
+    <p id="recovery"></p>
+    <div class="row"><button id="copy">Copy</button><button id="saved-it" class="primary">I saved it</button><span class="outcome" id="copy-outcome" role="status"></span></div>
+  </section>
+
+  <section id="account" hidden>
+    <h1 id="who"></h1>
+    <p id="status" role="status"></p>
+    <h2>Computers</h2>
+    <ul id="list"></ul>
+    <h2>What syncs</h2>
+    <p>Bookmarks, open tabs, history, Bays, extensions, search engines, reading list, autofill, Wraps and settings. Saved passwords and website sign-ins stay on each computer.</p>
+    <p>It is locked on your computer before it leaves. The server can see how much there is and when it changes, but can't read it.</p>
+    <div class="row"><button id="sign-out">Sign out</button><button id="to-change" class="ghost">Change password</button><button id="to-delete" class="ghost">Delete account</button></div>
+  </section>
+
+  <form id="change" hidden>
+    <h1>Change password</h1>
+    <p>Your other computers are signed out and need the new password. You also get a new recovery code.</p>
+    <label class="field" for="old">Current password</label>
+    <input id="old" type="password" autocomplete="current-password" maxlength="256" required>
+    <label class="field" for="new">New password</label>
+    <input id="new" type="password" autocomplete="new-password" maxlength="256" required>
+    <label class="field" for="new-again">New password again</label>
+    <input id="new-again" type="password" autocomplete="new-password" maxlength="256" required>
+    <div class="row"><button id="do-change" class="primary">Change password</button><button type="button" class="ghost back">Cancel</button><span class="outcome" id="change-outcome" role="status"></span></div>
+  </form>
+
+  <form id="remove" hidden>
+    <h1>Delete account</h1>
+    <p>This deletes everything on the server and can't be undone. What is already on your computers stays there.</p>
+    <label class="field" for="sure">Password</label>
+    <input id="sure" type="password" autocomplete="current-password" maxlength="256" required>
+    <div class="row"><button id="do-delete" class="danger">Delete account</button><button type="button" class="ghost back">Cancel</button><span class="outcome" id="remove-outcome" role="status"></span></div>
+  </form>
+</main>
+</body>
+</html>

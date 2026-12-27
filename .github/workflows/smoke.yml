@@ -53,6 +53,13 @@ jobs:
       - name: Click through it
         shell: bash
         run: python3 -X utf8 chromium/slick/tests/smoke.py "$EXE" shots
+      - if: always() && inputs.only == ''
+        uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Two computers, one account
+        if: always() && inputs.only == ''
+        shell: bash
+        run: python3 -X utf8 chromium/slick/tests/sync_smoke.py "$EXE" shots/sync
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "smoke-${{ inputs.os }}", path: shots/ }

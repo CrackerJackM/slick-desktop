@@ -1,0 +1,59 @@
+# Slick accounts, version 1
+
+One account keeps a person's computers in step. The server stores it without being able to read it. This file is the
+full description; `chromium/slick/account/extension/seal.js` and `accounts.js` follow it.
+
+## Keys
+
+All text is UTF-8. `V` is `"Slick account v1 "`. Only standard parts are used: SHA-256, PBKDF2, HKDF and AES-256-GCM,
+from the platform's own library.
+
+- **Name:** Unicode NFKC, trimmed, lower case. The server gets `user = hex(SHA-256(V + "user|" + name))`, never the name.
+- **Password:** NFKC. `root = PBKDF2-HMAC-SHA256(password, salt = SHA-256(V + "salt|" + name), 1,000,000 rounds, 32 bytes)`.
+  The rounds are fixed by the version, so a server can't ask for fewer.
+- **From the root:** `HKDF-SHA256(root, no salt, V + purpose, 32 bytes)` with purpose `password proof` and `password wrap`.
+- **Recovery code:** 32 characters from `ABCDEFGHJKMNPQRSTVWXYZ0123456789`, 160 random bits. The secret is
+  `code + "|" + name`, with purposes `recovery proof` and `recovery wrap`.
+- **Account key:** 32 random bytes made on the first computer. It never changes and never leaves a computer unsealed.
+- **Sealing:** `12 random bytes || AES-256-GCM(key, bytes, additional data = V + about)`, tag at the end. The account key is
+  sealed twice: with the password wrap (`key by password`) and the recovery wrap (`key by code`).
+- **From the account key:** HKDF with purpose `vault` (locks the sync engine's own key, about `vault key|<uuid>`, and the
+  vault's name, about `vault name|<uuid>`) and `devices` (computers' names, about `device`).
+
+The browser's sync engine encrypts everything with its own random 256-bit vault key before the account code sees it.
+Its chain of commits lets a computer notice a server that rolls back or forks the data.
+
+## What the server has
+
+It stores the hashed name, SHA-256 of the two proofs, the two sealed keys, sealed computer names, SHA-256 of each
+computer's sign-in token, and encrypted pieces. It can see how many computers there are, how much is stored and when it
+changes. It keeps no addresses and no request log.
+
+## What this does not protect against
+
+- **A weak password.** Whoever copies the server's database can try passwords at 1,000,000 rounds each. The page asks for
+  at least 12 characters.
+- **A computer that was already in.** Signing it out stops it from fetching anything new. It keeps what it had. Changing
+  the password signs out all others but doesn't change the account key.
+- **A server that deletes or withholds data.** The browsers keep their own copies.
+- **Malware on a signed-in computer.**
+
+## Requests
+
+HTTPS, under `/account/v1/`. Except for the first five, `Authorization: Bearer <token>`. Errors are `{"why": …}`.
+
+| Request | What it does |
+| --- | --- |
+| `POST signup` | invite, user, auth, rauth, box, rbox, device → device, token |
+| `POST signin` | user, auth → box; with device also → device, token |
+| `POST recover` | user, rauth → rbox |
+| `POST password` | user, auth or rauth, newAuth, newBox, newRauth, newRbox, device → device, token. Signs out all others |
+| `POST delete` | user, auth. Deletes everything |
+| `GET devices`, `POST device`, `POST signout` | list, rename this one, sign out this or another |
+| `GET vault`, `POST vault` | the one vault of the account |
+| `GET object`, `PUT object`, `POST collect` | encrypted pieces. A write names the revision it replaces, or fails with 409 |
+| `GET news` | whether something changed; `wait=1` holds the answer until it does |
+| `POST shift`, `GET shift`, `POST shift-done` | Quick Shift messages, already sealed for one device; kept 30 days at most |
+
+Accounts need a one-time invite code (`node accounts.js invite <folder>`), so strangers can't fill the server.
+Wrong passwords are limited per sender and per account each hour.

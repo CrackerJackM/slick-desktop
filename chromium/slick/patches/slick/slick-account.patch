@@ -1,0 +1,207 @@
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+index 4229010..adc6159 100644
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -662,6 +662,7 @@
+ #define IDC_SLICK_FLOW_SEND_LINK        56461
+ #define IDC_SLICK_FLOW_SEND_PAGE        56462
+ #define IDC_SLICK_REPORT                56463
++#define IDC_SLICK_ACCOUNT               56464
+ #define IDC_SLICK_FLOW_DEVICE_START     56470
+ #define IDC_SLICK_FLOW_DEVICE_END       56489
+ 
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index d077d2a..7f5b2d9 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -1963,6 +1963,9 @@ are declared in tools/grit/grit_args.gni.
+         <message name="IDS_SHOW_DOWNLOADS" desc="The show downloads menu in the app menu">
+           &amp;Downloads
+         </message>
++        <message name="IDS_SLICK_ACCOUNT" desc="The menu item that opens the page for signing in to a Slick account, which keeps the user's computers in sync. Slick is the browser's name.">
++          Slick &amp;account
++        </message>
+         <message name="IDS_SLICK_FLOW" desc="The menu item that opens Quick Shift, the page for sending things between the user's phone and computer. Quick Shift is a name.">
+           &amp;Quick Shift
+         </message>
+@@ -2017,6 +2020,9 @@ are declared in tools/grit/grit_args.gni.
+         <message name="IDS_SHOW_DOWNLOADS" desc="In Title Case: The show downloads menu in the app menu">
+           &amp;Downloads
+         </message>
++        <message name="IDS_SLICK_ACCOUNT" desc="In Title Case: The menu item that opens the page for signing in to a Slick account, which keeps the user's computers in sync. Slick is the browser's name.">
++          Slick &amp;Account
++        </message>
+         <message name="IDS_SLICK_FLOW" desc="In Title Case: The menu item that opens Quick Shift, the page for sending things between the user's phone and computer. Quick Shift is a name.">
+           &amp;Quick Shift
+         </message>
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index 6ac6ed8..e51fce5 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1050,6 +1050,7 @@ source_set("core") {
+     "helium_noise/helium_noise_settings.h",
+     "icon_manager.cc",
+     "intranet_redirect_detector.cc",
++    "slick/account/account_id.h",
+     "slick/flow/flow_menu.cc",
+     "slick/flow/flow_menu.h",
+     "slick/flow/flow_runner.cc",
+diff --git a/chrome/browser/browser_resources.grd b/chrome/browser/browser_resources.grd
+index 6f6cd63..9c7dc60 100644
+--- a/chrome/browser/browser_resources.grd
++++ b/chrome/browser/browser_resources.grd
+@@ -177,6 +177,7 @@
+ 
+       <include name="IDR_NETWORK_SPEECH_SYNTHESIS_MANIFEST" file="resources\network_speech_synthesis\manifest.json" type="BINDATA" />
+       <include name="IDR_NETWORK_SPEECH_SYNTHESIS_MANIFEST_MV3" file="resources\network_speech_synthesis\mv3\manifest.json" type="BINDATA" />
++      <include name="IDR_SLICK_ACCOUNT_MANIFEST" file="resources\slick_account\manifest.json" type="BINDATA" />
+       <include name="IDR_READING_MODE_GDOCS_HELPER_MANIFEST" file="resources\reading_mode_gdocs_helper\manifest.json" type="BINDATA" />
+ 
+       <if expr="enable_pdf">
+diff --git a/chrome/browser/extensions/component_extensions_allowlist/allowlist.cc b/chrome/browser/extensions/component_extensions_allowlist/allowlist.cc
+index ddcdea4..aa1b51b 100644
+--- a/chrome/browser/extensions/component_extensions_allowlist/allowlist.cc
++++ b/chrome/browser/extensions/component_extensions_allowlist/allowlist.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/common/buildflags.h"
+ #include "chrome/common/extensions/extension_constants.h"
+ #include "chrome/grit/aim_eligibility_extension_resources.h"
++#include "chrome/browser/slick/account/account_id.h"
+ #include "chrome/grit/browser_resources.h"
+ #include "chrome/grit/component_extension_resources.h"
+ #include "chrome/grit/contextual_tasks_extension_resources.h"
+@@ -53,6 +54,7 @@ bool IsComponentExtensionAllowlisted(const std::string& extension_id) {
+ #endif  // BUILDFLAG(ENABLE_WEBUI_NTP)
+       extension_misc::kPdfExtensionId,
+       helium::kUBlockOriginComponentId,
++      browser_sync::kSlickAccountProviderId,
+       helium::kExtstoreFixupsExtensionId,
+ #if BUILDFLAG(IS_CHROMEOS)
+       extension_misc::kAssessmentAssistantExtensionId,
+@@ -116,6 +118,7 @@ bool IsComponentExtensionAllowlisted(int manifest_resource_id) {
+     case IDR_NETWORK_SPEECH_SYNTHESIS_MANIFEST_MV3:
+     case IDR_WEBSTORE_MANIFEST:
+     case IDR_UBLOCK_MANIFEST_JSON:
++    case IDR_SLICK_ACCOUNT_MANIFEST:
+     case IDR_EXTSTORE_FIXUPS_MANIFEST_JSON:
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+diff --git a/chrome/browser/extensions/component_loader.cc b/chrome/browser/extensions/component_loader.cc
+index 0f3f07f..5dbffd7 100644
+--- a/chrome/browser/extensions/component_loader.cc
++++ b/chrome/browser/extensions/component_loader.cc
+@@ -645,6 +645,13 @@ void ComponentLoader::AddWebStoreApp() {
+   }
+ }
+ 
++// Slick: the page for signing in to a Slick account, and the storage behind
++// private sync that goes with it.
++void ComponentLoader::AddSlickAccount() {
++  Add(IDR_SLICK_ACCOUNT_MANIFEST,
++      base::FilePath(FILE_PATH_LITERAL("slick_account")));
++}
++
+ void ComponentLoader::AddUBlock() {
+   Add(IDR_UBLOCK_MANIFEST_JSON, base::FilePath(FILE_PATH_LITERAL("ublock")));
+ 
+@@ -743,6 +750,7 @@ void ComponentLoader::AddDefaultComponentExtensions(
+   if (!skip_session_components) {
+     AddWebStoreApp();
+     AddUBlock();
++    AddSlickAccount();
+     AddExtstoreFixups();
+ #if BUILDFLAG(IS_CHROMEOS)
+     AddChromeApp();
+diff --git a/chrome/browser/extensions/component_loader.h b/chrome/browser/extensions/component_loader.h
+index 0c4c686..ba43ca2 100644
+--- a/chrome/browser/extensions/component_loader.h
++++ b/chrome/browser/extensions/component_loader.h
+@@ -249,6 +249,7 @@ class ComponentLoader : public KeyedService {
+                                  const std::string& description_string);
+   void AddWebStoreApp();
+   void AddUBlock();
++  void AddSlickAccount();
+   void AddExtstoreFixups();
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+diff --git a/chrome/browser/resources/component_extension_resources.grd b/chrome/browser/resources/component_extension_resources.grd
+index 37f5f7e..2607732 100644
+--- a/chrome/browser/resources/component_extension_resources.grd
++++ b/chrome/browser/resources/component_extension_resources.grd
+@@ -19,6 +19,14 @@
+       <include name="IDR_NETWORK_SPEECH_SYNTHESIS_MV3_SERVICE_WORKER_JS" file="network_speech_synthesis/mv3/service_worker.js" type="BINDATA" />
+       <include name="IDR_NETWORK_SPEECH_SYNTHESIS_MV3_JS" file="network_speech_synthesis/mv3/tts_extension.js" type="BINDATA" />
+ 
++      <include name="IDR_SLICK_ACCOUNT_ACCOUNT_CSS" file="slick_account/account.css" type="BINDATA" />
++      <include name="IDR_SLICK_ACCOUNT_ACCOUNT_HTML" file="slick_account/account.html" type="BINDATA" />
++      <include name="IDR_SLICK_ACCOUNT_ACCOUNT_JS" file="slick_account/account.js" type="BINDATA" />
++      <include name="IDR_SLICK_ACCOUNT_FLOW_CSS" file="slick_account/flow.css" type="BINDATA" />
++      <include name="IDR_SLICK_ACCOUNT_SEAL_JS" file="slick_account/seal.js" type="BINDATA" />
++      <include name="IDR_SLICK_ACCOUNT_SERVER_JS" file="slick_account/server.js" type="BINDATA" />
++      <include name="IDR_SLICK_ACCOUNT_WORKER_JS" file="slick_account/worker.js" type="BINDATA" />
++
+       <include name="IDR_READING_MODE_GDOC_HELPER_CONTENT_JS" file="reading_mode_gdocs_helper/content.js" type="BINDATA" />
+       <include name="IDR_READING_MODE_GDOC_HELPER_GDOCS_SCRIPT_JS" file="reading_mode_gdocs_helper/gdocs_script.js" type="BINDATA" />
+ 
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index 9318487..88b29da 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -47,6 +47,7 @@
+ #include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/profiles/profile_window.h"
+ #include "chrome/browser/sessions/tab_restore_service_factory.h"
++#include "chrome/browser/slick/account/account_id.h"
+ #include "chrome/browser/slick/flow/flow_ui.h"
+ #include "chrome/browser/slick/report/report_ui.h"
+ #include "chrome/browser/slick/slick_reader_view.h"
+@@ -1681,6 +1682,11 @@ void BrowserCommandController::HandleCommandWithDisposition(
+                        GURL(slick::flow::kFlowUrl));
+       break;
+ 
++    case IDC_SLICK_ACCOUNT:
++      ShowSingletonTab(browser_->GetProfile()->GetOriginalProfile(),
++                       GURL(browser_sync::kSlickAccountPage));
++      break;
++
+     case IDC_SLICK_REPORT: {
+       content::WebContents* const page =
+           browser_->tab_strip_model()->GetActiveWebContents();
+@@ -2070,6 +2076,8 @@ void BrowserCommandController::InitCommandState() {
+   command_updater_->UpdateCommandEnabled(IDC_SLICK_REPORT, true);
+   command_updater_->UpdateCommandEnabled(
+       IDC_SLICK_FLOW, !browser_->GetProfile()->IsGuestSession());
++  command_updater_->UpdateCommandEnabled(
++      IDC_SLICK_ACCOUNT, !browser_->GetProfile()->IsGuestSession());
+   command_updater_->UpdateCommandEnabled(IDC_SHOW_CUSTOMIZE_CHROME_SIDE_PANEL,
+                                          true);
+   command_updater_->UpdateCommandEnabled(IDC_SHOW_CUSTOMIZE_CHROME_TOOLBAR,
+diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
+index ec23ccb..260e511 100644
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -2000,6 +2000,10 @@ void AppMenuModel::Build() {
+                                    features::IsRoundedIconsEnabled()
+                                        ? vector_icons::kDevicesIcon
+                                        : vector_icons::kDevicesOldIcon);
++  AddItemWithStringIdAndVectorIcon(this, IDC_SLICK_ACCOUNT, IDS_SLICK_ACCOUNT,
++                                   features::IsRoundedIconsEnabled()
++                                       ? vector_icons::kAccountCircleIcon
++                                       : vector_icons::kAccountCircleOldIcon);
+   if (!browser_->GetProfile()->IsGuestSession()) {
+     bookmark_sub_menu_model_ =
+         std::make_unique<BookmarkSubMenuModel>(this, browser_);
+diff --git a/extensions/common/extension_features.cc b/extensions/common/extension_features.cc
+index 680e5f2..8f77bc7 100644
+--- a/extensions/common/extension_features.cc
++++ b/extensions/common/extension_features.cc
+@@ -90,7 +90,8 @@ BASE_FEATURE(kApiRuntimeGetPlatformInfoNaClArch,
+ 
+ BASE_FEATURE(kApiRuntimeGetDocumentId, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+-BASE_FEATURE(kApiSyncVaultProvider, base::FEATURE_DISABLED_BY_DEFAULT);
++// Slick: on, because the Slick account is built on it.
++BASE_FEATURE(kApiSyncVaultProvider, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kWebRequestSecurityInfo, base::FEATURE_DISABLED_BY_DEFAULT);
+ 

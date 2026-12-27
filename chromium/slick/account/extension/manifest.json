@@ -1,0 +1,18 @@
+{
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4X737NlK/b/KIXiI3Y316Ef2Oq2sW9y8bHsegmJ74MYwM31a1asRdZGUxov8EMmdjrHMDposb1Rledp/BiCh+kMfHbHr0tIoUwomDII0FBxETNN/LNfl2pI1GGg+8qodm/x9aBu3rnlzSCW0v0CEyvuk6s6lj5FYXNUggjZXp+kn7G8uvh1fYnu0yojH8e2Ve2OH08MsA1aHPe8jbVUV9+DrfwkleBQvzZsmE1kXZvD2TzNqHXjJXjAIk6phKshi0EdB/KlvL+XrM8IGjwvhL5MISOpKBvZ5gyviL4V2UZvqn1QUUOXx0DKIoZMQNlnJP+KQkGdcJDsdSmrV2TIHyQIDAQAB",
+  "name": "Slick account",
+  "description": "Keeps your computers in step through your Slick account.",
+  "version": "1.0",
+  "manifest_version": 3,
+  "minimum_chrome_version": "159",
+  "background": { "service_worker": "worker.js", "type": "module" },
+  "permissions": [ "alarms", "storage", "syncVaultProvider" ],
+  "host_permissions": [ "https://slick.scrambl.duckdns.org/account/*" ],
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://slick.scrambl.duckdns.org; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  },
+  "sync_vault_provider": {
+    "api_version": 1,
+    "account_key": { "reason": "Your password opens the key on your own computers. Slick's server only holds a locked copy." }
+  }
+}

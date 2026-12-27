@@ -92,10 +92,14 @@ def rename_file(path):
 def new_sources(name):
     """A feature's own files as a patch that creates them, so slick/<name> stays the only copy."""
     out = []
-    for f in sorted((SLICK / name).rglob('*')):
-        if f.suffix not in ('.cc', '.h', '.gn', '.css', '.html', '.js') or f.name.endswith('_test.cc'):
+    files = sorted((SLICK / name).rglob('*'))
+    if name == 'account':
+        files.append(SLICK / 'flow' / 'page' / 'flow.css')  # its page looks like Quick Shift's
+    for f in files:
+        if f.suffix not in ('.cc', '.h', '.gn', '.css', '.html', '.js', '.json') or f.name.endswith('_test.cc'):
             continue
-        folder = f'resources/slick/{name}' if f.parent.name == 'page' else f'slick/{name}'
+        folder = 'resources/slick_account' if name == 'account' and f.suffix != '.h' else \
+            f'resources/slick/{name}' if f.parent.name == 'page' else f'slick/{name}'
         lines = f.read_text().splitlines()
         out += ['--- /dev/null', f'+++ b/chrome/browser/{folder}/{f.name}', f'@@ -0,0 +1,{len(lines)} @@']
         out += ['+' + line for line in lines]
@@ -112,10 +116,10 @@ def layer_helium(helium):
     if dest.exists():
         sys.exit('layer: this checkout already has the Slick layer. Start from a clean checkout.')
     shutil.copytree(SLICK / 'patches' / 'slick', dest)
-    for name in ('flow', 'report'):
+    for name in ('flow', 'report', 'account'):
         (dest / f'slick-{name}-sources.patch').write_text(new_sources(name))
     series = helium / 'patches' / 'series'
-    series.write_text(series.read_text().rstrip('\n') + '\n' + (SLICK / 'patches' / 'series').read_text().rstrip('\n') + '\nslick/slick-flow-sources.patch\nslick/slick-report-sources.patch\n')
+    series.write_text(series.read_text().rstrip('\n') + '\n' + (SLICK / 'patches' / 'series').read_text().rstrip('\n') + '\nslick/slick-flow-sources.patch\nslick/slick-report-sources.patch\nslick/slick-account-sources.patch\n')
 
     # 2. renaming step: Chrome/Chromium/Helium -> Slick, chrome:// -> slick://
     utils = helium / 'utils' / 'name_substitution_utils.py'
@@ -262,9 +266,122 @@ GURL GetExtensionUpdateURL(const PrefService& prefs) {
     edit(store, "    document.querySelector(SWITCH_NAG_SELECTOR)?.remove();\n",
          "    document.querySelector(SWITCH_NAG_SELECTOR)?.remove();\n"
          "    document.querySelector('iframe[name=callout]')?.parentElement?.remove();\n")
+    layer_account(helium)
     text = helpers.read_text()
     if '#include <string>' not in text:
         edit(helpers, '#include <optional>\n', '#include <optional>\n#include <string>\n')
+
+
+def layer_account(helium):
+    """Helium can sync a browser through storage that an extension provides, encrypted before it
+    leaves, but has no screen for setting that up yet. For Slick's own account, signing in is the
+    whole setup: the steps a person would click through are answered here. Any other provider still
+    has to be set up by hand."""
+    sync = helium / 'chromium' / 'chrome' / 'browser' / 'sync' / 'private_sync'
+    edit(sync / 'private_sync_coordinator.h', """  // Running sync.
+  void OnCheckpointAdvanced(""", """  // Slick: sets up sync for whoever is signed in to a Slick account.
+  void FollowSlickAccount();
+  void OnSlickVaultsListed(ProviderResponse response);
+
+  // Running sync.
+  void OnCheckpointAdvanced(""")
+    cc = sync / 'private_sync_coordinator.cc'
+    edit(cc, '#include "chrome/browser/profiles/profile_keyed_service_factory.h"\n',
+         '#include "chrome/browser/profiles/profile_keyed_service_factory.h"\n#include "chrome/browser/slick/account/account_id.h"\n')
+    edit(cc, """    setup_->step = PrivateSyncSetupStep::kRecoveringKey;
+  } else {
+    setup_->step = PrivateSyncSetupStep::kEnteringRecoveryKey;
+  }
+
+  busy_ = false;
+  NotifyStatusChanged();
+""", """    setup_->step = PrivateSyncSetupStep::kRecoveringKey;
+  } else if (setup_->provider_id == kSlickAccountProviderId) {
+    // Slick: the vault was made, but the browser closed before its key was
+    // stored. Nothing can be in it, so it gets a new key. Creating it again
+    // under the same UUID changes nothing at the provider.
+    setup_->creating_vault = true;
+    setup_->vault_key = crypto::RandBytesAsVector(
+        syncer::SyncVaultCryptographer::kVaultKeySize);
+    setup_->step = PrivateSyncSetupStep::kProtectingKey;
+  } else {
+    setup_->step = PrivateSyncSetupStep::kEnteringRecoveryKey;
+  }
+
+  busy_ = false;
+  NotifyStatusChanged();
+  if (setup_->provider_id == kSlickAccountProviderId) {
+    UseProviderKey(true);
+  }
+""")
+    edit(cc, """  setup_->step = PrivateSyncSetupStep::kChoosingVault;
+  busy_ = false;
+  NotifyStatusChanged();
+}
+""", """  setup_->step = PrivateSyncSetupStep::kChoosingVault;
+  busy_ = false;
+  NotifyStatusChanged();
+
+  // Slick: an account has one vault, locked with the account's own key.
+  if (setup_->provider_id == kSlickAccountProviderId) {
+    if (setup_->vaults.empty()) {
+      CreateVault("Slick");
+      UseProviderKey(true);
+    } else {
+      ConnectVault(std::string(setup_->vaults.front()->uuid));
+    }
+  }
+}
+
+void PrivateSyncCoordinator::FollowSlickAccount() {
+  if (busy_ || providers_->GetProviderState(kSlickAccountProviderId) !=
+                   ProviderState::kReady) {
+    return;
+  }
+
+  std::optional<private_sync_prefs::Configuration> configuration =
+      private_sync_prefs::ReadConfiguration(*prefs_);
+  if (!configuration) {
+    // Also starts over after a setup that failed halfway.
+    SelectProvider(kSlickAccountProviderId);
+  } else if (configuration->provider_id == kSlickAccountProviderId) {
+    // Someone may have signed in to another account.
+    providers_->ListVaults(
+        kSlickAccountProviderId,
+        base::BindOnce(&PrivateSyncCoordinator::OnSlickVaultsListed,
+                       weak_ptr_factory_.GetWeakPtr()));
+  }
+}
+
+void PrivateSyncCoordinator::OnSlickVaultsListed(ProviderResponse response) {
+  std::optional<private_sync_prefs::Configuration> configuration =
+      private_sync_prefs::ReadConfiguration(*prefs_);
+  if (!response.has_value() || busy_ || !configuration ||
+      configuration->provider_id != kSlickAccountProviderId ||
+      std::ranges::any_of(response->vaults, [&](const auto& vault) {
+        return vault.uuid == configuration->vault_uuid;
+      })) {
+    return;
+  }
+
+  Disconnect();
+  SelectProvider(kSlickAccountProviderId);
+}
+""")
+    edit(cc, """    TriggerRefresh();
+  }
+
+  UpdateBackend();
+  NotifyStatusChanged();
+}
+""", """    TriggerRefresh();
+  }
+
+  UpdateBackend();
+  NotifyStatusChanged();
+  FollowSlickAccount();
+}
+""")
 
 
 def layer_macos(repo):

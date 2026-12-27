@@ -1,0 +1,15 @@
+name: Check the account server
+on:
+  push: { paths: ['server/**', 'chromium/slick/account/**'] }
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node server/accounts-test.js
+      - run: node chromium/slick/account/sync-test.mjs
