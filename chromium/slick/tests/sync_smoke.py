@@ -156,6 +156,16 @@ with sync_playwright() as p:
         r['900 KB, seconds'] = until(sees(two, 'long one'))
         until(lambda: 'Sending' not in one.flow.locator('#items').inner_text())
         shot('4b_items')
+        # A file larger than one message, picked in the system's own window.
+        import pyautogui
+        sent = work / 'shift-photo.bin'; sent.write_bytes(os.urandom(5_000_000))
+        saved = Path.home() / 'Downloads' / sent.name; saved.unlink(missing_ok=True)
+        one.flow.bring_to_front(); one.flow.click('#files'); time.sleep(4); shot('4b_picker')
+        if sys.platform == 'darwin': pyautogui.write('/'); time.sleep(2)
+        pyautogui.write(str(sent), interval=0.02); time.sleep(1); pyautogui.press('enter'); time.sleep(1)
+        if sys.platform == 'darwin': pyautogui.press('enter')
+        r['5 MB file, seconds'] = until(lambda: saved.exists() and saved.stat().st_size == 5_000_000 and saved.read_bytes() == sent.read_bytes())
+        until(sees(two, sent.name)); shot('4b_file')
         two.stop(); send(one, 'sent while two was closed'); until(lambda: 'Sending' not in one.flow.locator('#items').inner_text())
         two.start(); open_page(two); r['after opening two, seconds'] = until(sees(two, 'sent while two was closed'))
         assert two.flow.locator('#items').inner_text().count('example.com/shifted') == 1, 'something arrived twice'
