@@ -203,13 +203,35 @@
  		],
 --- a/third_party/ublock/js/assets.js
 +++ b/third_party/ublock/js/assets.js
-@@ -524,7 +524,8 @@
+@@ -196,7 +196,9 @@
+             return 0;
+         });
+     }
+-    if ( options.favorOrigin !== true && Array.isArray(entry.cdnURLs) ) {
++    // Slick: "Update now" skips the mirrors, so use them when a list has no other address.
++    const mirrorsOnly = contentURLs.some(url => reIsExternalPath.test(url)) === false;
++    if ( (options.favorOrigin !== true || mirrorsOnly) && Array.isArray(entry.cdnURLs) ) {
+         const cdnURLs = entry.cdnURLs.slice();
+         for ( let i = 0, n = cdnURLs.length; i < n; i++ ) {
+             const j = Math.floor(Math.random() * n);
+@@ -524,7 +526,8 @@
  let assetSourceRegistryKey;
  
  const assetSourceRegistryKeyFor = location =>
 -    `assetSourceRegistry:${location}`;
 +    // Slick: raise the number when assets.json changes, or installed copies keep the old one.
-+    `assetSourceRegistry:slick1:${location}`;
++    `assetSourceRegistry:slick2:${location}`;
  
  function getAssetSourceRegistry() {
      if ( assetSourceRegistryPromise === undefined ) {
+@@ -581,7 +584,9 @@
+             }
+         }
+         currentDict.hasLocalURL = remoteURLCount !== contentURL.length;
+-        currentDict.hasRemoteURL = remoteURLCount !== 0;
++        // Slick: the lists here have only mirror addresses, which did not count, so they never updated.
++        currentDict.hasRemoteURL = remoteURLCount !== 0 ||
++            Array.isArray(currentDict.cdnURLs) && currentDict.cdnURLs.length !== 0;
+     } else if ( currentDict.contentURL === undefined ) {
+         currentDict.contentURL = [];
+     }
