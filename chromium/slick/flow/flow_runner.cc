@@ -224,6 +224,10 @@ std::optional<std::string> FlowRunner::KeepFile(const std::string& name,
   return path.AsUTF8Unsafe();
 }
 
+void FlowRunner::DropFile(const std::string& file) {
+  base::DeleteFile(base::FilePath::FromUTF8Unsafe(file));
+}
+
 // ---- What the screens show and ask ----------------------------------------
 
 void FlowRunner::SetDownloads(base::FilePath downloads) {
@@ -301,8 +305,8 @@ void FlowRunner::SetAccount(std::vector<AccountDevice> devices) {
   engine_->SetAccount(devices);
 }
 
-void FlowRunner::Relayed(std::string file, bool ok) {
-  engine_->Relayed(file, ok);
+void FlowRunner::Relayed(std::string file, Engine::Relay how) {
+  engine_->Relayed(file, how);
 }
 
 Engine::Taken FlowRunner::TakeRelayed(Bytes envelope) {

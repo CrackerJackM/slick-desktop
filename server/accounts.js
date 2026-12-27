@@ -21,6 +21,7 @@ const LIMITS = {
   accounts: 25,
   devices: 20,
   objects: 20000,
+  shifting: 256 * 1024 * 1024,         // Quick Shift's part of that, so it can't crowd out sync
   waiting: 2000,                       // Quick Shift messages waiting for one device
   uploads: 8, uploadsEach: 2,          // large requests read into memory at the same time, in all and per account
   downloads: 16, downloadsEach: 4,     // the same for large answers
@@ -392,7 +393,8 @@ function serve(folder, port, ready) {
       if (!data.length) refuse(400, 'empty');
       const n = tx(() => {
         device(req); known();
-        if (sql('SELECT COUNT(*) AS n FROM shift WHERE target = ?').get(to).n >= LIMITS.waiting) refuse(507, 'full');
+        if (sql('SELECT COUNT(*) AS n FROM shift WHERE target = ?').get(to).n >= LIMITS.waiting ||
+            sql('SELECT COALESCE(SUM(LENGTH(data)),0) AS n FROM shift WHERE account = ?').get(d.account).n + data.length > LIMITS.shifting) refuse(507, 'full');
         room(d.account, data.length);
         const n = Number(sql('INSERT INTO shift (account, sender, target, made, data) VALUES (?, ?, ?, ?, ?)')
           .run(d.account, d.id, to, now(), data).lastInsertRowid);
@@ -427,13 +429,16 @@ function serve(folder, port, ready) {
         devices: directory(d.account),
       });
       let v = look();
-      if (url.searchParams.get('wait') === '1' && v.change === had && v.shift <= n && (known === null || v.devices === known)) {
+      // Others on the account wake this too, so it goes on waiting until there is something for this device.
+      const until = Date.now() + WAIT;
+      while (url.searchParams.get('wait') === '1' && !res.destroyed && Date.now() < until
+          && v.change === had && v.shift <= n && (known === null || v.devices === known)) {
         const mine = waiting.get(d.account) || waiting.set(d.account, new Set()).get(d.account);
         if (mine.size >= LIMITS.devices * 2) refuse(429, 'slow');
         await new Promise(done => {
-          const end = () => { clearTimeout(timer); mine.delete(end); if (!mine.size && waiting.get(d.account) === mine) waiting.delete(d.account); done(); };
-          const timer = setTimeout(end, WAIT);
-          mine.add(end); res.on('close', end);
+          const end = () => { clearTimeout(timer); res.off('close', end); mine.delete(end); if (!mine.size && waiting.get(d.account) === mine) waiting.delete(d.account); done(); };
+          const timer = setTimeout(end, Math.max(1, until - Date.now()));
+          mine.add(end); res.once('close', end);
         });
         device(req);
         v = look();

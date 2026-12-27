@@ -4,6 +4,7 @@
 
 #include "chrome/browser/slick/flow/flow_account.h"
 
+#include <algorithm>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -34,16 +35,21 @@ std::string Object(std::string_view what) {
 
 // One computer per line: whether it is this one (me or other), the server's
 // name for it, its name and its card, the last two in base64. A card is "-"
-// while a computer hasn't written one.
+// while a computer hasn't written one. Whoever wrote theirs last comes last;
+// an old sign-in of this computer can still be there with the same card.
 bool ReadList(const Bytes& data,
               std::vector<AccountDevice>* others,
-              Bytes* mine) {
+              Bytes* mine,
+              const Bytes& card_here,
+              bool* mine_is_last) {
   const std::string text(data.begin(), data.end());
   for (std::string_view line : base::SplitStringPiece(
            text, "\n", base::KEEP_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
     const std::vector<std::string_view> parts = base::SplitStringPiece(
         line, " ", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
-    if (parts.size() != 4 || parts[1].empty()) {
+    if (parts.size() != 4 || parts[1].size() != 32 ||
+        parts[1].find_first_not_of("0123456789abcdef") !=
+            std::string_view::npos) {
       return false;
     }
     if (parts[3] == "-") {
@@ -53,6 +59,9 @@ bool ReadList(const Bytes& data,
     std::optional<std::vector<uint8_t>> card = base::Base64Decode(parts[3]);
     if (!card || !base::Base64Decode(parts[2], &name)) {
       return false;
+    }
+    if (*card == card_here) {
+      *mine_is_last = parts[0] == "me";
     }
     if (parts[0] == "me") {
       *mine = *std::move(card);
@@ -73,13 +82,19 @@ FlowAccount::FlowAccount(Delegate* delegate) : delegate_(delegate) {}
 FlowAccount::~FlowAccount() = default;
 
 void FlowAccount::Look(base::WeakPtr<Host> host) {
-  if (!host || (host_ && host_.get() != host.get() && signed_in_)) {
+  if (!host) {
     return;
   }
-  if (host_.get() != host.get()) {
-    host_ = std::move(host);
-    after_ = 0;
-    held_.clear();
+  nobody_.Stop();
+  const bool counts = signed_in_ && host_;
+  const bool this_one = host_.get() == host.get();
+  if (std::ranges::none_of(hosts_, [&](const base::WeakPtr<Host>& h) {
+        return h.get() == host.get();
+      })) {
+    hosts_.push_back(std::move(host));
+  }
+  if (counts && !this_one) {
+    return;
   }
   if (busy_) {
     again_ = true;
@@ -88,18 +103,41 @@ void FlowAccount::Look(base::WeakPtr<Host> host) {
   Begin();
 }
 
+bool FlowAccount::Choose() {
+  if (signed_in_ && host_) {
+    return true;
+  }
+  std::erase_if(hosts_,
+                [](const base::WeakPtr<Host>& h) { return !h; });
+  signed_in_ = false;
+  claimed_ = false;
+  after_ = 0;
+  held_.clear();
+  if (hosts_.empty()) {
+    host_ = nullptr;
+    return false;
+  }
+  host_ = hosts_.front();
+  // The next one gets its turn if this one can't answer.
+  std::ranges::rotate(hosts_, hosts_.begin() + 1);
+  return true;
+}
+
 void FlowAccount::SetCard(Bytes card) {
   // New keys: what the old ones could open is no use any more.
   card_ = std::move(card);
   after_ = 0;
   held_.clear();
-  if (host_) {
-    Look(host_);
+  claimed_ = false;
+  if (busy_) {
+    again_ = true;
+  } else {
+    Begin();
   }
 }
 
 void FlowAccount::Begin() {
-  if (!host_ || card_.empty()) {
+  if (card_.empty() || !Choose()) {
     return;
   }
   busy_ = true;
@@ -128,11 +166,14 @@ void FlowAccount::OnDevices(Host::Response response) {
   }
   std::vector<AccountDevice> devices;
   Bytes mine;
-  if (!ReadList(response->data, &devices, &mine)) {
+  bool mine_is_last = false;
+  if (!ReadList(response->data, &devices, &mine, card_, &mine_is_last)) {
     return End(false);
   }
   signed_in_ = true;
-  if (mine == card_) {
+  nobody_.Stop();
+  // Claimed once only, or two copies of one profile would take turns forever.
+  if (mine == card_ && (mine_is_last || claimed_)) {
     delegate_->SetAccount(std::move(devices));
     return ReadNext();
   }
@@ -151,6 +192,7 @@ void FlowAccount::OnCardWritten(std::vector<AccountDevice> devices,
   if (!response.has_value()) {
     return End(false);
   }
+  claimed_ = true;
   delegate_->SetAccount(std::move(devices));
   ReadNext();
 }
@@ -246,10 +288,23 @@ void FlowAccount::OnFinished(std::vector<uint64_t> numbers,
 }
 
 void FlowAccount::SignedOut() {
-  signed_in_ = false;
-  after_ = 0;
-  held_.clear();
-  delegate_->SetAccount({});
+  std::erase_if(hosts_, [&](const base::WeakPtr<Host>& h) {
+    return h.get() == host_.get();
+  });
+  if (std::exchange(signed_in_, false)) {
+    delegate_->SetAccount({});
+  } else if (hosts_.empty()) {
+    // The account may be another profile's that hasn't opened yet. If none
+    // speaks up, it was signed out while Slick was closed.
+    nobody_.Start(FROM_HERE, kLater,
+                  base::BindOnce(&Delegate::SetAccount,
+                                 base::Unretained(delegate_.get()),
+                                 std::vector<AccountDevice>()));
+  }
+  host_ = nullptr;
+  if (!hosts_.empty()) {
+    again_ = true;
+  }
   End(true);
 }
 
@@ -263,18 +318,24 @@ void FlowAccount::End(bool ok) {
 }
 
 void FlowAccount::Retry(base::TimeDelta delay) {
-  if (host_ && !retry_.IsRunning()) {
+  if (!retry_.IsRunning()) {
     retry_.Start(FROM_HERE, delay,
-                 base::BindOnce(&FlowAccount::Look,
-                                weak_factory_.GetWeakPtr(), host_));
+                 base::BindOnce(
+                     [](base::WeakPtr<FlowAccount> self) {
+                       if (self && !self->busy_) {
+                         self->Begin();
+                       }
+                     },
+                     weak_factory_.GetWeakPtr()));
   }
 }
 
 void FlowAccount::Relay(const std::string& device,
                         const std::string& file,
                         Bytes envelope) {
-  if (!host_) {
-    return delegate_->Relayed(file, false);
+  if (!host_ || !signed_in_) {
+    delegate_->Relayed(file, Engine::Relay::kFailed);
+    return Retry(kSoon);
   }
   host_->WriteObject(kSlickAccountProviderId, kSlickShiftVault,
                      Object("to-" + device), std::move(envelope), std::nullopt,
@@ -284,12 +345,17 @@ void FlowAccount::Relay(const std::string& device,
 }
 
 void FlowAccount::OnRelayed(std::string file, Host::Response response) {
-  delegate_->Relayed(file, response.has_value());
-  if (!response.has_value()) {
-    // The engine sends nothing more until the list was read again. Soon, if
-    // the other computer just left.
-    Retry(response.error().error == Host::Error::kNotFound ? kSoon : kLater);
+  if (response.has_value()) {
+    return delegate_->Relayed(file, Engine::Relay::kSent);
   }
+  // The engine tries again once the list was read again. Soon, if the other
+  // computer just left.
+  const Host::Error error = response.error().error;
+  const bool gone = error == Host::Error::kNotFound;
+  delegate_->Relayed(file, gone || error == Host::Error::kQuotaExceeded
+                               ? Engine::Relay::kNotThisOne
+                               : Engine::Relay::kFailed);
+  Retry(gone ? kSoon : kLater);
 }
 
 }  // namespace slick::flow

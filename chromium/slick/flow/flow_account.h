@@ -34,7 +34,7 @@ class FlowAccount {
     virtual ~Delegate() = default;
     // See Engine.
     virtual void SetAccount(std::vector<AccountDevice> devices) = 0;
-    virtual void Relayed(const std::string& file, bool ok) = 0;
+    virtual void Relayed(const std::string& file, Engine::Relay how) = 0;
     virtual void TakeRelayed(Bytes envelope,
                              base::OnceCallback<void(Engine::Taken)> done) = 0;
   };
@@ -45,7 +45,7 @@ class FlowAccount {
   ~FlowAccount();
 
   // Something is new on the account that `host` reaches. With several profiles
-  // signed in, the first one counts until it signs out or closes.
+  // signed in, the first one that answers counts until it signs out or closes.
   void Look(base::WeakPtr<Host> host);
   // What the account's other computers must know about this one.
   void SetCard(Bytes card);
@@ -58,6 +58,8 @@ class FlowAccount {
   // One look: the list of computers, this computer's own card if the list
   // lacks it, then every waiting message, one after another.
   void Begin();
+  // Whose turn it is: the one that counts, or the next that might.
+  bool Choose();
   void ReadDevices();
   void OnDevices(Host::Response response);
   void OnCardWritten(std::vector<AccountDevice> devices,
@@ -74,9 +76,14 @@ class FlowAccount {
   void OnRelayed(std::string file, Host::Response response);
 
   const raw_ptr<Delegate> delegate_;
+  // Every profile that ever said something, until it says it is signed out.
+  std::vector<base::WeakPtr<Host>> hosts_;
+  // The one asked now, and whether it has shown its list, so that it counts.
   base::WeakPtr<Host> host_;
-  Bytes card_;
   bool signed_in_ = false;
+  // Its entry was made the latest of those with this computer's card.
+  bool claimed_ = false;
+  Bytes card_;
   bool busy_ = false;
   bool again_ = false;
   // The list was read again because of the message being looked at.
@@ -85,6 +92,8 @@ class FlowAccount {
   // Parts of a file that isn't whole yet, by who sent them.
   std::map<std::string, std::vector<uint64_t>> held_;
   base::OneShotTimer retry_;
+  // Runs out when nobody turned out to be signed in.
+  base::OneShotTimer nobody_;
   base::WeakPtrFactory<FlowAccount> weak_factory_{this};
 };
 

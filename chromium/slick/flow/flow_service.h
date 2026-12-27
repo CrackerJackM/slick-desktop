@@ -88,7 +88,7 @@ class FlowService : public FlowAccount::Delegate {
 
   // FlowAccount::Delegate:
   void SetAccount(std::vector<AccountDevice> devices) override;
-  void Relayed(const std::string& file, bool ok) override;
+  void Relayed(const std::string& file, Engine::Relay how) override;
   void TakeRelayed(Bytes envelope,
                    base::OnceCallback<void(Engine::Taken)> done) override;
 

@@ -62,6 +62,7 @@ struct Side : Engine::Host {
     files[n] = d;
     return "/kept/" + n;
   }
+  void DropFile(const std::string& f) override { files.erase(f.substr(6)); }
   void Dial(int link, const std::string& address, uint16_t port) override;
   void Write(int link, const Bytes& bytes) override;
   void Close(int link) override;
@@ -442,14 +443,16 @@ struct Post {
   std::map<std::string, std::map<int, Bytes>> boxes;
   int next = 1;
   bool down = false;
+  std::string full;  // whose mailbox takes nothing
 
   // Lets a computer hand over all it has.
   void Collect(Side& from) {
     while (!from.relays.empty()) {
       auto r = from.relays.front();
       from.relays.erase(from.relays.begin());
-      if (!down) boxes[r.device][next++] = r.envelope;
-      from.engine->Relayed(r.file, !down);
+      const bool stuck = r.device == full;
+      if (!down && !stuck) boxes[r.device][next++] = r.envelope;
+      from.engine->Relayed(r.file, down ? Engine::Relay::kFailed : stuck ? Engine::Relay::kNotThisOne : Engine::Relay::kSent);
     }
   }
   // Hands a computer what waits for it. Stops after `most` messages.
@@ -599,6 +602,27 @@ void AccountTests() {
   CHECK_THAT(a.engine->account().size() == 1 && a.engine->account()[0].name == "B");
   a.Restart();
   CHECK_THAT(a.engine->usable() && a.engine->account().size() == 1);
+
+  // One computer's full mailbox doesn't hold up another; what was held back
+  // goes out later.
+  Side f(&net, "F"), g(&net, "G"), h(&net, "H");
+  std::vector<AccountDevice> three(3);
+  three[0].device = "dg-old"; three[0].card = g.engine->Card();
+  three[1].device = "dh"; three[1].card = h.engine->Card();
+  // G signed in again without having signed out: the later entry counts.
+  three[2].device = "dg"; three[2].card = g.engine->Card();
+  post = Post();
+  post.full = "dg";
+  f.engine->SetAccount(three);
+  CHECK_THAT(f.engine->account().size() == 2);
+  f.engine->SendText(id(g).id, "text", "for g");
+  f.engine->SendText(id(h).id, "text", "for h");
+  post.Collect(f);
+  CHECK_THAT(post.boxes["dh"].size() == 1 && !f.engine->items()[0].delivered && f.engine->items()[1].delivered);
+  post.full.clear();
+  f.engine->SetAccount(three);
+  post.Collect(f);
+  CHECK_THAT(post.boxes["dg"].size() == 1 && post.boxes["dg-old"].empty() && f.engine->items()[0].delivered);
 
   // A paired device stays paired, and one paired later leaves the list.
   Side d(&net, "D"), e(&net, "E");

@@ -73,8 +73,9 @@ export async function unseal(key, about, bytes) {
 // Separate keys for separate jobs, all from the account key.
 export const vaultKey = account => expand(account, 'vault');
 export const deviceKey = account => expand(account, 'devices');
+export const system = () => /Mac/.test(navigator.userAgent) ? 'Mac' : /Windows/.test(navigator.userAgent) ? 'Windows PC' : 'Computer';
 // A computer as the others see it: its name, its system, and once it has one, its
-// card for Quick Shift. Padded, so the length says nothing about the name.
+// card for Quick Shift, with the server's id for it and when it was written. Padded, so the length says nothing about the name.
 export const sealDevice = (key, about) => sealText(key, 'device', JSON.stringify(about).padEnd(1536));
 export const openDevice = async (key, sealed) => JSON.parse(await unsealText(key, 'device', sealed));
 // Tells one account key from another without giving it away.

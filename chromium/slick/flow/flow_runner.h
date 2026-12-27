@@ -83,7 +83,7 @@ class FlowRunner : public Engine::Host {
   void ForgetItem(std::string item, std::string peer, bool mine);
   // See Engine.
   void SetAccount(std::vector<AccountDevice> devices);
-  void Relayed(std::string file, bool ok);
+  void Relayed(std::string file, Engine::Relay how);
   Engine::Taken TakeRelayed(Bytes envelope);
   // Forgets every device, item and key.
   void Reset();
@@ -99,6 +99,7 @@ class FlowRunner : public Engine::Host {
   void EraseSealed(const std::string& name) override;
   std::optional<std::string> KeepFile(const std::string& name,
                                       const Bytes& data) override;
+  void DropFile(const std::string& file) override;
   void Dial(int link, const std::string& address, uint16_t port) override;
   void Write(int link, const Bytes& bytes) override;
   void Close(int link) override;

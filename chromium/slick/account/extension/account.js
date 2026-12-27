@@ -74,7 +74,7 @@ function checkPassword(name, password, again) {
   if (password !== again) throw "The two passwords aren't the same.";
 }
 
-const system = () => /Mac/.test(navigator.userAgent) ? 'Mac' : /Windows/.test(navigator.userAgent) ? 'Windows PC' : 'Computer';
+const {system} = s;
 const sealDevice = async (key, name) => s.sealDevice(await s.deviceKey(key), {name, system: system()});
 
 // `fresh`: whatever this computer synced with before was something else.

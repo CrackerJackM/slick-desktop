@@ -62,7 +62,7 @@ HTTPS, under `/account/v1/`. Except for the first five, `Authorization: Bearer <
 ## Quick Shift between the account's computers
 
 Each computer makes its own Quick Shift keys, as it does for linking a phone. Its public half, the card, goes into its own
-sealed entry in the list of computers. So only the account's computers can read cards or add one. A message is sealed for one
+sealed entry in the list of computers, along with the server's id for that computer, so that entries can't be swapped. So only the account's computers can read cards or add one. A message is sealed for one
 computer and signed by the sender, exactly as between linked devices, and only then handed to the server. The receiver
 takes it only from a computer on the list, with a number higher than the last, and tells the server it is done once it is kept.
 The server sees which computer sends to which, when, and how much.

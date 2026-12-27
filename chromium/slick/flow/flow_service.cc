@@ -301,12 +301,12 @@ void FlowService::SetAccount(std::vector<AccountDevice> devices) {
       std::move(devices)));
 }
 
-void FlowService::Relayed(const std::string& file, bool ok) {
+void FlowService::Relayed(const std::string& file, Engine::Relay how) {
   Post(base::BindOnce(
-      [](std::string file, bool ok, FlowRunner* r) {
-        r->Relayed(std::move(file), ok);
+      [](std::string file, Engine::Relay how, FlowRunner* r) {
+        r->Relayed(std::move(file), how);
       },
-      file, ok));
+      file, how));
 }
 
 void FlowService::TakeRelayed(Bytes envelope,

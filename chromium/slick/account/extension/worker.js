@@ -11,7 +11,7 @@
 // until setup is finished.
 
 import {ServerError, call} from './server.js';
-import {b64, openDevice, seal, sealDevice, sealText, unb64, unseal, vaultKey} from './seal.js';
+import {b64, openDevice, seal, sealDevice, sealText, system, unb64, unseal, vaultKey} from './seal.js';
 
 const api = (globalThis.browser ?? chrome).syncVaultProvider;
 const local = chrome.storage.local, memory = chrome.storage.session;
@@ -43,6 +43,7 @@ async function failure(e, token) {
 }
 async function signedOut(token) {
   if (token && !await note({token: null}, token)) return;
+  tellShift();
   await api.notifyProviderStateChanged({state: 'AUTH_REQUIRED'}).catch(() => {});
 }
 const outcome = e => e instanceof ServerError ? (e.code === 0 ? 'offline' : e.code === 401 ? 'signedOut' : e.code === 507 ? 'full' : 'trouble') : 'trouble';
@@ -142,17 +143,25 @@ async function namesKey() {
   if (!names) throw new Error('no key for names');
   return unb64(names);
 }
+// The list goes on as lines of text, so nothing from the server gets in unchecked.
+const ID = /^[0-9a-f]{32}$/;
 const wide = s => b64(new TextEncoder().encode(s));
 async function readShift(what, most, token, signal) {
   if (what === 'devices') {
     const [{me, devices}, key] = [await call('GET', 'devices', {token, signal}), await namesKey()];
-    const lines = [];
-    for (const d of devices) {
+    const found = [];
+    for (const {id, sealed} of devices) {
+      if (!ID.test(id)) throw new Error('bad list');
       let about = {};
-      try { about = await openDevice(key, d.sealed); } catch {}
-      lines.push([d.id === me ? 'me' : 'other', d.id, wide(String(about.name || 'Computer')), about.card || '-'].join(' '));
+      try { about = await openDevice(key, sealed); } catch {}
+      // A card counts only for the computer that wrote it.
+      const card = about.id === id && /^[A-Za-z0-9+/]+=*$/.test(about.card) ? about.card : '-';
+      found.push({at: Number(about.at) || 0, line: [id === me ? 'me' : 'other', id, wide(String(about.name || 'Computer')), card].join(' ')});
     }
-    return {data: new TextEncoder().encode(lines.join('\n')).buffer, revision: 'list'};
+    // One computer can be there twice, after signing out without a connection.
+    // The one that wrote its card last counts, and comes last.
+    found.sort((a, b) => a.at - b.at);
+    return {data: new TextEncoder().encode(found.map(f => f.line).join('\n')).buffer, revision: 'list'};
   }
   const after = /^next-(\d{1,16})$/.exec(what)?.[1];
   if (!after) throw new ServerError(404);
@@ -165,9 +174,10 @@ async function writeShift(what, data, token, signal) {
   let m;
   if (what === 'card') {
     // This computer's keys for Quick Shift, for the others to read.
-    const {me, devices} = await call('GET', 'devices', {token, signal}), key = await namesKey();
-    const {name, system} = await openDevice(key, devices.find(d => d.id === me).sealed);
-    await call('POST', 'device', {token, signal, json: {device: await sealDevice(key, {name, system, card: b64(data)})}});
+    const account = await saved();
+    if (account?.token !== token) throw new ServerError(401);
+    const about = {name: account.device, system: system(), id: account.id, at: Date.now(), card: b64(data)};
+    await call('POST', 'device', {token, signal, json: {device: await sealDevice(await namesKey(), about)}});
   } else if ((m = /^to-([0-9a-f]{32})$/.exec(what))) {
     await call('POST', 'shift?to=' + m[1], {token, signal, bytes: data});
   } else if ((m = /^done-(\d{1,16})$/.exec(what))) {
@@ -178,7 +188,7 @@ async function writeShift(what, data, token, signal) {
 
 // ---- Hearing about other computers, and finishing a setup that broke off ----
 let told = false;
-// Says whether something was new. With `wait`, the server holds the answer until
+// Says whether to ask again at once. With `wait`, the server holds the answer until
 // something is, or for half a minute.
 async function look(wait) {
   const account = await saved();
@@ -187,7 +197,7 @@ async function look(wait) {
   // Quick Shift hears of a worker that just started, as after opening the browser.
   if (!told) { told = true; tellShift(); }
   try {
-    const had = account.shift || 0;
+    const had = account.shift || 0, asked = Date.now();
     const {change, shift, devices} = await call('GET', `news?change=${account.change || 0}&shift=${had}&devices=${account.devices || 'none'}${wait ? '&wait=1' : ''}`, {token: account.token});
     const {done, vault, last} = await saved() || {};
     // Not finished: the browser starts over from the beginning.
@@ -198,7 +208,8 @@ async function look(wait) {
     if (last === 'offline') await note({last: 'ok'}, account.token);
     const passed = shift > had || devices !== account.devices;
     if (passed && await note({shift: Math.max(shift, had), devices}, account.token)) tellShift();
-    return passed || change !== (account.change || 0);
+    // Held to the end without news also counts: ask again right away.
+    return passed || change !== (account.change || 0) || Date.now() - asked > 5000;
   } catch (e) {
     if (e instanceof ServerError && e.code === 401) await signedOut(account.token);
     await note({last: outcome(e)}, account.token);
@@ -218,21 +229,22 @@ chrome.alarms.onAlarm.addListener(async () => {
 });
 // Asked for again each time the worker starts; the same name replaces the old one.
 chrome.alarms.get('look').then(a => a || chrome.alarms.create('look', {periodInMinutes: 0.5}));
-async function hello() {
+// A profile that never signed in keeps quiet, unless its account just went.
+async function hello(just) {
   const account = await saved();
   if (account?.token && account.fresh) {
     await api.notifyVaultChanged({vaultUuid: START_OVER});
     await note({fresh: false}, account.token);
   }
   if (account) await api.notifyProviderStateChanged({state: account.token ? 'READY' : 'AUTH_REQUIRED'});
-  tellShift();
+  if (account || just) tellShift();
 }
 chrome.runtime.onStartup.addListener(() => { hello(); look(); });
 
 // The page signs in and out by itself and only says that something changed.
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(PAGE))) return;
-  if (message === 'changed') hello().then(look).then(() => reply(true), () => reply(false));
+  if (message === 'changed') hello(true).then(() => look()).then(() => reply(true), () => reply(false));
   else return;
   return true;
 });

@@ -76,6 +76,8 @@ class Engine {
     // Puts a received file in Downloads under a safe name and returns where.
     virtual std::optional<std::string> KeepFile(const std::string& name,
                                                 const Bytes& data) = 0;
+    // The item it belongs to could not be kept after all.
+    virtual void DropFile(const std::string& file) = 0;
 
     // Opens a connection. Answer with Connected() or Closed(), never from
     // inside this call.
@@ -141,7 +143,14 @@ class Engine {
   // computer that is no longer there is dropped. The host calls this once this
   // computer's own card is in the list, since others refuse it before that.
   void SetAccount(const std::vector<AccountDevice>& devices);
-  void Relayed(const std::string& file, bool ok);
+  enum class Relay {
+    kSent,
+    kNotThisOne,  // its computer's mailbox is full, or it just left
+    kFailed,      // nothing gets through
+  };
+  // After anything but kSent, what is held back goes out at the next
+  // SetAccount().
+  void Relayed(const std::string& file, Relay how);
   enum class Taken {
     kDone,     // finished with: this message, and earlier ones that were kMore
     kMore,     // part of a file; keep it at the server until kDone
@@ -235,6 +244,7 @@ class Engine {
   // Files from them that are half way.
   std::map<Bytes, std::unique_ptr<Session>> relayed_;
   bool account_ready_ = false;
+  std::set<Bytes> held_back_;  // computers whose mailbox takes nothing now
   std::string relaying_;  // the sealed file being handed to the server
   std::vector<Item> items_;
   std::vector<Waiting> waiting_;

@@ -461,8 +461,9 @@ void Engine::SetAccount(const std::vector<AccountDevice>& devices) {
   for (const AccountDevice& d : devices) {
     const std::optional<Cbor> card = Cbor::Decode(d.card);
     std::optional<Peer> peer = card ? Peer::FromCbor(*card) : std::nullopt;
-    // A paired device keeps its own way of being reached.
-    if (!peer || peer->id == keys_.id || routes.contains(peer->id) ||
+    // A paired device keeps its own way of being reached. Of two entries with
+    // the same keys the later one counts; the other is an old sign-in.
+    if (!peer || peer->id == keys_.id ||
         std::ranges::find(peers_, peer->id, &Peer::id) != peers_.end()) {
       continue;
     }
@@ -476,6 +477,7 @@ void Engine::SetAccount(const std::vector<AccountDevice>& devices) {
       }
     }
     routes[peer->id] = d.device;
+    std::erase_if(now, [&](const Peer& p) { return p.id == peer->id; });
     now.push_back(*std::move(peer));
   }
 
@@ -506,6 +508,7 @@ void Engine::SetAccount(const std::vector<AccountDevice>& devices) {
     }
   }
   routes_ = std::move(routes);
+  held_back_.clear();
   account_ready_ = true;
   host_->Changed();
   PumpAccount();
@@ -519,7 +522,7 @@ void Engine::PumpAccount() {
   }
   for (const Waiting& w : waiting_) {
     const auto route = routes_.find(w.to);
-    if (route == routes_.end()) {
+    if (route == routes_.end() || held_back_.contains(w.to)) {
       continue;
     }
     const std::optional<Bytes> sealed = host_->ReadSealed(w.file);
@@ -535,17 +538,22 @@ void Engine::PumpAccount() {
   }
 }
 
-void Engine::Relayed(const std::string& file, bool ok) {
+void Engine::Relayed(const std::string& file, Relay how) {
   if (relaying_.empty() || file != relaying_) {
     return;
   }
   relaying_.clear();
-  if (!ok) {
-    // Until the host has seen the list again.
+  if (how == Relay::kFailed) {
     account_ready_ = false;
     return;
   }
   const auto it = std::ranges::find(waiting_, file, &Waiting::file);
+  if (how == Relay::kNotThisOne) {
+    if (it != waiting_.end()) {
+      held_back_.insert(it->to);
+    }
+    return PumpAccount();
+  }
   // Taken back meanwhile, or its computer left.
   if (it != waiting_.end()) {
     const Bytes id = it->id;
@@ -608,6 +616,9 @@ Engine::Taken Engine::TakeRelayed(const Bytes& envelope) {
         [[fallthrough]];
       case Step::Type::kReceived:
         if (!Keep(step.message, file, *session)) {
+          if (!file.empty()) {
+            host_->DropFile(file);
+          }
           relayed_.erase(from.id);
           return Taken::kFailed;
         }
@@ -985,6 +996,9 @@ void Engine::TakeFrame(LinkId id, const Bytes& frame) {
         const std::optional<std::string> file =
             host_->KeepFile(*step.message.name, step.data);
         if (!file || !Keep(step.message, *file, session)) {
+          if (file) {
+            host_->DropFile(*file);
+          }
           return Drop(id);
         }
         break;
