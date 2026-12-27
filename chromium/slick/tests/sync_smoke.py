@@ -30,11 +30,16 @@ class Computer:
     def start(self):
         port = 9340 + self.n
         self.proc = subprocess.Popen([exe, f'--remote-debugging-port={port}', f'--user-data-dir={self.profile}', '--window-size=1200,900',
-            f'--window-position={self.n * 60},0', '--no-default-browser-check', '--enable-logging', '--vmodule=*private_sync*=2,*sync_vault*=2,*slick*=2', '--use-mock-keychain', '--ignore-certificate-errors',
+            f'--window-position={self.n * 60},0', '--no-default-browser-check', '--enable-logging', '--v=1', '--vmodule=*private_sync*=2,*sync_vault*=2,*slick*=2', '--use-mock-keychain', '--ignore-certificate-errors',
             '--host-resolver-rules=MAP slick.scrambl.duckdns.org:443 127.0.0.1:8443'])
         for _ in range(60):
             try: json.load(urllib.request.urlopen(f'http://127.0.0.1:{port}/json/version')); break
             except Exception: time.sleep(1)
+        else:
+            dumps = [str(d.relative_to(self.profile)) for d in self.profile.rglob('*.dmp')]
+            for d in self.profile.rglob('*.dmp'): (out / d.name).write_bytes(d.read_bytes())
+            code = self.proc.poll()
+            raise AssertionError(f'browser {self.n} never answered. Exit code {code if code is None else hex(code & 0xffffffff)}, crashes {dumps}')
         time.sleep(5)
         self.b = self.p.chromium.connect_over_cdp(f'http://127.0.0.1:{port}')
         self.ctx = self.b.contexts[0]
@@ -62,6 +67,7 @@ def explain(c):
     try: (out / f'why-{n}-browser-log.txt').write_bytes((c.profile / 'chrome_debug.log').read_bytes()[-400000:])
     except Exception as e: print('log:', e)
     print('explaining', n, flush=True)
+    if c.proc.poll() is not None: return
     try: (out / f'why-{n}-stored.json').write_text(json.dumps(c.tab(PAGE).evaluate("async () => ({local: await chrome.storage.local.get(), session: Object.keys(await chrome.storage.session.get())})"), indent=1))
     except Exception as e: print('stored:', e)
     for name, url in (('sync', 'chrome://sync-internals/'), ('settings', 'chrome://settings/syncSetup')):
@@ -109,7 +115,8 @@ with sync_playwright() as p:
     @step('2_second_computer')
     def _():
         global two
-        two = Computer(p, 2); two.add('from-two')
+        two = Computer(p, 2); two.stop(); time.sleep(5); two.start()  # closes and opens before it has an account
+        two.add('from-two')
         pg = two.tab(PAGE); pg.fill('#name', ' Test.Driver '); pg.fill('#password', PASSWORD); pg.fill('#device', 'Computer two'); pg.click('#go')
         in_step(pg)
         return {'one to two, seconds': two.wait('from-one'), 'two to one, seconds': one.wait('from-two')}
