@@ -9,6 +9,7 @@ exe, out = sys.argv[1], Path(sys.argv[2]); out.mkdir(exist_ok=True)
 here = Path(__file__).resolve().parent
 work = Path(tempfile.mkdtemp(prefix='slick-sync-'))
 PAGE = 'chrome-extension://bmlkhidmjepedlocpbcloekncoaodioo/account.html'
+FLOW = 'chrome://quick-shift/'
 NAME, PASSWORD = 'test.driver', 'violet ladder tuna 42'
 env = {**os.environ, 'MSYS_NO_PATHCONV': '1'}
 subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=slick-test',
@@ -134,6 +135,32 @@ with sync_playwright() as p:
         s = two.wait('while-off'); two.add('after-restart')
         return {'caught up, seconds': s, 'and back, seconds': one.wait('after-restart')}
 
+    @step('4b_quick_shift')
+    def _():
+        def until(what, seconds=90):
+            t = time.time()
+            while time.time() - t < seconds:
+                if what(): return round(time.time() - t, 1)
+                time.sleep(0.5)
+            raise AssertionError('Quick Shift page: ' + ' | '.join(c.flow.locator('main').inner_text()[:300] for c in (one, two)))
+        def open_page(c): c.flow = c.tab(FLOW)
+        def sees(c, text): return lambda: text in c.flow.locator('#items').inner_text()
+        def send(c, text): c.flow.fill('#text', text); c.flow.click('#go')
+        open_page(one); open_page(two); r = {}
+        r['find each other, seconds'] = until(lambda: 'Computer two' in one.flow.locator('#devices').inner_text() and 'Computer one' in two.flow.locator('#devices').inner_text())
+        shot('4b_devices')
+        send(one, 'https://example.com/shifted'); r['one to two, seconds'] = until(sees(two, 'example.com/shifted'))
+        send(two, 'text from two'); r['two to one, seconds'] = until(sees(one, 'text from two'))
+        # Big enough to go to the server in one large piece, and sent as the page would.
+        one.flow.evaluate("() => chrome.send('flowSend', [document.getElementById('to').value, 'text', 'long one ' + 'x'.repeat(900000)])")
+        r['900 KB, seconds'] = until(sees(two, 'long one'))
+        until(lambda: 'Sending' not in one.flow.locator('#items').inner_text())
+        shot('4b_items')
+        two.stop(); send(one, 'sent while two was closed'); until(lambda: 'Sending' not in one.flow.locator('#items').inner_text())
+        two.start(); open_page(two); r['after opening two, seconds'] = until(sees(two, 'sent while two was closed'))
+        assert two.flow.locator('#items').inner_text().count('example.com/shifted') == 1, 'something arrived twice'
+        return r
+
     @step('5_removal')
     def _():
         one.marks.evaluate("async () => { for (const b of await chrome.bookmarks.search({title: 'later'})) await chrome.bookmarks.remove(b.id); }")
@@ -151,7 +178,7 @@ with sync_playwright() as p:
     @step('7_server_saw_nothing')
     def _():
         blob = b''.join(f.read_bytes() for f in data.iterdir() if f.name != 'invite.txt')
-        found = [w for w in (b'example.com', b'from-one', b'test.driver', b'Computer one', PASSWORD.encode()) if w in blob]
+        found = [w for w in (b'example.com', b'from-one', b'text from two', b'long one', b'test.driver', b'Computer one', PASSWORD.encode()) if w in blob]
         assert not found, found
         return f'{len(blob)} bytes, nothing readable'
 

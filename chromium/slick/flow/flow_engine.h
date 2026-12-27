@@ -44,6 +44,20 @@ struct Item {
   std::string file;  // where a received file was kept
 };
 
+// Another computer signed in to the same Slick account.
+struct AccountDevice {
+  AccountDevice();
+  AccountDevice(const AccountDevice&);
+  AccountDevice(AccountDevice&&) noexcept;
+  AccountDevice& operator=(const AccountDevice&);
+  AccountDevice& operator=(AccountDevice&&) noexcept;
+  ~AccountDevice();
+
+  std::string device;  // what the account server calls it
+  std::string name;
+  Bytes card;  // its Engine::Card()
+};
+
 class Engine {
  public:
   using LinkId = int;
@@ -73,6 +87,12 @@ class Engine {
     // more calls about this link.
     virtual void Close(LinkId link) = 0;
 
+    // Passes a sealed message to the account server, for `device`. Answer with
+    // Relayed(), never from inside this call.
+    virtual void Relay(const std::string& device,
+                       const std::string& file,
+                       const Bytes& envelope) = 0;
+
     // Something the screens show is different now.
     virtual void Changed() = 0;
     virtual void Arrived(const Item& item) = 0;
@@ -90,6 +110,10 @@ class Engine {
 
   // ---- What the screens show ----
   const std::vector<Peer>& peers() const { return peers_; }
+  const std::vector<Peer>& account() const { return account_; }
+  bool IsAccount(const Bytes& peer) const;
+  // Whether what is sent to the account's computers leaves right away.
+  bool account_ready() const { return account_ready_; }
   const std::vector<Item>& items() const { return items_; }
   bool IsOnline(const Bytes& peer) const;
   std::set<std::string> SealedNames() const;
@@ -106,6 +130,25 @@ class Engine {
   // The person saw the same digits on both screens.
   bool ConfirmPairing();
   void Remove(Bytes peer);
+
+  // ---- Computers on the same Slick account ----
+  // They need no pairing: each reads the others' cards from a list that is
+  // sealed with a key only the account's own computers have. What they send one
+  // another goes through the account server, sealed exactly as it would be for
+  // a paired phone, so the server can neither read nor change it.
+  Bytes Card() const;
+  // Who is on the account now; empty when signed out. What still waits for a
+  // computer that is no longer there is dropped. The host calls this once this
+  // computer's own card is in the list, since others refuse it before that.
+  void SetAccount(const std::vector<AccountDevice>& devices);
+  void Relayed(const std::string& file, bool ok);
+  enum class Taken {
+    kDone,     // finished with: this message, and earlier ones that were kMore
+    kMore,     // part of a file; keep it at the server until kDone
+    kUnknown,  // from a computer that isn't on the list
+    kFailed,   // could not be kept; start again later from the oldest message
+  };
+  Taken TakeRelayed(const Bytes& envelope);
 
   // ---- Sending. False if it could not be kept until it's delivered. ----
   bool SendText(const Bytes& peer, const std::string& kind, const std::string& text);
@@ -178,6 +221,7 @@ class Engine {
   void TakeFrame(LinkId id, const Bytes& frame);
   void TakePairAnswer(LinkId id, const Bytes& answer);
   void Pump(const Bytes& peer);
+  void PumpAccount();
 
   const raw_ptr<Host> host_;
   const std::string name_;
@@ -186,6 +230,12 @@ class Engine {
   Keys keys_;
   TlsIdentity identity_;
   std::vector<Peer> peers_;
+  std::vector<Peer> account_;
+  std::map<Bytes, std::string> routes_;  // the server's name for each of them
+  // Files from them that are half way.
+  std::map<Bytes, std::unique_ptr<Session>> relayed_;
+  bool account_ready_ = false;
+  std::string relaying_;  // the sealed file being handed to the server
   std::vector<Item> items_;
   std::vector<Waiting> waiting_;
   std::map<Bytes, uint64_t> sent_counters_;

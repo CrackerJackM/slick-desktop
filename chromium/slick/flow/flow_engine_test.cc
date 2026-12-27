@@ -65,6 +65,9 @@ struct Side : Engine::Host {
   void Dial(int link, const std::string& address, uint16_t port) override;
   void Write(int link, const Bytes& bytes) override;
   void Close(int link) override;
+  void Relay(const std::string& device, const std::string& file, const Bytes& envelope) override {
+    relays.push_back({device, file, envelope});
+  }
   void Changed() override { ++changes; }
   void Arrived(const Item& i) override { arrived.push_back(i); }
 
@@ -73,6 +76,11 @@ struct Side : Engine::Host {
   Bytes state;
   std::map<std::string, Bytes> sealed;
   std::map<std::string, Bytes> files;
+  struct Relayed {
+    std::string device, file;
+    Bytes envelope;
+  };
+  std::vector<Relayed> relays;
   std::vector<Item> arrived;
   int changes = 0;
   int sealed_room = 1 << 20;
@@ -428,6 +436,180 @@ void ItemTests() {
   CHECK_THAT(dials > 5 && dials < 25);
 }
 
+// An account server as good as it needs to be: keeps messages per device, in
+// order, until told they are done with.
+struct Post {
+  std::map<std::string, std::map<int, Bytes>> boxes;
+  int next = 1;
+  bool down = false;
+
+  // Lets a computer hand over all it has.
+  void Collect(Side& from) {
+    while (!from.relays.empty()) {
+      auto r = from.relays.front();
+      from.relays.erase(from.relays.begin());
+      if (!down) boxes[r.device][next++] = r.envelope;
+      from.engine->Relayed(r.file, !down);
+    }
+  }
+  // Hands a computer what waits for it. Stops after `most` messages.
+  void Deliver(Side& to, const std::string& device, int most = 1 << 30) {
+    std::vector<int> held;
+    int after = 0;
+    auto& box = boxes[device];
+    while (most-- > 0) {
+      const auto it = box.upper_bound(after);
+      if (it == box.end()) return;
+      after = it->first;
+      switch (to.engine->TakeRelayed(it->second)) {
+        case Engine::Taken::kMore: held.push_back(after); break;
+        case Engine::Taken::kFailed: return;
+        case Engine::Taken::kUnknown: ++unknown; [[fallthrough]];
+        case Engine::Taken::kDone:
+          for (int n : held) box.erase(n);
+          held.clear();
+          box.erase(after);
+      }
+    }
+  }
+  int unknown = 0;
+};
+
+void AccountTests() {
+  Net net;
+  Post post;
+  Side a(&net, "A"), b(&net, "B"), c(&net, "C");
+  const auto id = [](Side& s) { return *Peer::FromCbor(*Cbor::Decode(s.engine->Card())); };
+  const Bytes to_b = id(b).id, to_a = id(a).id;
+  const std::vector<AccountDevice> list = [&] {
+    std::vector<AccountDevice> out(3);
+    out[0].device = "da"; out[0].name = "Desk"; out[0].card = a.engine->Card();
+    out[1].device = "db"; out[1].name = "Laptop"; out[1].card = b.engine->Card();
+    out[2].device = "dx"; out[2].card = {9, 9};  // nonsense is skipped
+    return out;
+  }();
+
+  CHECK_THAT(!a.engine->SendText(to_b, "text", "too early"));
+  a.engine->SetAccount(list);
+  CHECK_THAT(a.engine->account().size() == 1 && a.engine->account()[0].name == "Laptop" && a.engine->peers().empty());
+  CHECK_THAT(a.engine->IsAccount(to_b) && !a.engine->WantsToFind());
+  CHECK_THAT(a.engine->SendText(to_b, "link", "https://example.com/1"));
+  CHECK_THAT(a.relays.size() == 1 && a.relays[0].device == "db" && !a.engine->items()[0].delivered);
+  const std::string sealed(a.relays[0].envelope.begin(), a.relays[0].envelope.end());
+  CHECK_THAT(sealed.find("example") == std::string::npos);
+  post.Collect(a);
+  CHECK_THAT(a.engine->items()[0].delivered && a.sealed.empty());
+
+  // B hasn't seen the list, so it can't tell who this is.
+  CHECK_THAT(b.engine->TakeRelayed(post.boxes["db"].begin()->second) == Engine::Taken::kUnknown);
+  b.engine->SetAccount(list);
+  post.Deliver(b, "db");
+  CHECK_THAT(b.arrived.size() == 1 && b.arrived[0].text == "https://example.com/1" && b.arrived[0].peer == to_a);
+  CHECK_THAT(post.boxes["db"].empty());
+
+  // A file in pieces, and an item right behind it. The first try stops half
+  // way and the browser is closed; it all comes again from the server.
+  b.arrived.clear();
+  const Bytes big = Pattern(3 * kChunkSize + 5);
+  CHECK_THAT(a.engine->SendFile(to_b, big, "big.bin", "application/octet-stream", false));
+  CHECK_THAT(a.engine->SendText(to_b, "text", "after"));
+  post.Collect(a);
+  CHECK_THAT(post.boxes["db"].size() == 6 && a.sealed.empty());
+  const auto all = post.boxes["db"];
+  post.Deliver(b, "db", 3);
+  CHECK_THAT(b.arrived.empty() && post.boxes["db"].size() == 6);
+  b.Restart();
+  CHECK_THAT(b.engine->IsAccount(to_a));
+  // The disk is full the second time.
+  b.disk_full = true;
+  post.Deliver(b, "db");
+  CHECK_THAT(b.arrived.empty() && post.boxes["db"].size() == 6);
+  b.disk_full = false;
+  post.Deliver(b, "db");
+  CHECK_THAT(b.arrived.size() == 2 && b.files["big.bin"] == big && b.arrived[1].text == "after" && post.boxes["db"].empty());
+
+  // The server passes old messages off as new: nothing happens twice.
+  post.boxes["db"] = all;
+  post.Deliver(b, "db");
+  b.Restart();
+  b.engine->SetAccount(list);
+  post.boxes["db"] = all;
+  post.Deliver(b, "db");
+  CHECK_THAT(b.arrived.size() == 2 && post.boxes["db"].empty());
+
+  // It changes a byte, or sends one meant for someone else.
+  a.engine->SendText(to_b, "text", "exact");
+  Bytes bad = a.relays[0].envelope;
+  for (size_t i = 0; i < bad.size(); i += 7) {
+    Bytes one = bad;
+    one[i] ^= 1;
+    b.engine->TakeRelayed(one);
+  }
+  CHECK_THAT(a.engine->TakeRelayed(bad) == Engine::Taken::kDone);
+  CHECK_THAT(b.arrived.size() == 2);
+  post.Collect(a);
+  post.Deliver(b, "db");
+  CHECK_THAT(b.arrived.size() == 3 && b.arrived[2].text == "exact");
+
+  // The server is away: it waits, over a restart too, and goes out in order.
+  post.down = true;
+  a.engine->SendText(to_b, "text", "one");
+  a.engine->SendText(to_b, "text", "two");
+  post.Collect(a);
+  CHECK_THAT(!a.engine->account_ready() && a.relays.empty() && a.sealed.size() == 2);
+  a.Restart();
+  a.engine->SendText(to_b, "text", "three");
+  CHECK_THAT(a.relays.empty());
+  post.down = false;
+  a.engine->SetAccount(list);
+  a.engine->SetAccount(list);
+  CHECK_THAT(a.relays.size() == 1);
+  post.Collect(a);
+  post.Deliver(b, "db");
+  CHECK_THAT(b.arrived.size() == 6 && b.arrived[3].text == "one" && b.arrived[5].text == "three");
+
+  // One that is taken back while it is being handed over.
+  a.engine->SendText(to_b, "text", "never mind");
+  a.engine->Forget(a.engine->items().back().id, to_b, true);
+  a.engine->SendText(to_b, "text", "this one");
+  post.Collect(a);
+  CHECK_THAT(a.engine->items().back().delivered && a.sealed.empty());
+  post.boxes.clear();
+
+  // Someone who isn't on the account, even with everybody's cards.
+  c.engine->SetAccount(list);
+  c.engine->SendText(to_b, "text", "hello");
+  post.Collect(c);
+  post.unknown = 0;
+  b.arrived.clear();
+  post.Deliver(b, "db");
+  CHECK_THAT(b.arrived.empty() && post.unknown == 1);
+
+  // B signs out: what waited for it goes, and nothing more is sent to it.
+  post.down = true;
+  a.engine->SendText(to_b, "text", "too late");
+  post.Collect(a);
+  a.engine->SetAccount({list[0]});
+  CHECK_THAT(a.engine->account().empty() && a.sealed.empty() && !a.engine->SendText(to_b, "text", "gone"));
+  a.engine->SetAccount({});
+  // A name that could not be read back later doesn't spoil the saved state.
+  std::vector<AccountDevice> odd = {list[1]};
+  odd[0].name = std::string(500, 'x');
+  a.engine->SetAccount(odd);
+  CHECK_THAT(a.engine->account().size() == 1 && a.engine->account()[0].name == "B");
+  a.Restart();
+  CHECK_THAT(a.engine->usable() && a.engine->account().size() == 1);
+
+  // A paired device stays paired, and one paired later leaves the list.
+  Side d(&net, "D"), e(&net, "E");
+  Introduce(d, e);
+  std::vector<AccountDevice> both(1);
+  both[0].device = "de";
+  both[0].card = e.engine->Card();
+  d.engine->SetAccount(both);
+  CHECK_THAT(d.engine->account().empty() && d.engine->peers().size() == 1);
+}
+
 void OtherTests() {
   // State that can't be read is left alone.
   Net net;
@@ -490,6 +672,7 @@ void OtherTests() {
 int main() {
   PairingTests();
   ItemTests();
+  AccountTests();
   OtherTests();
   printf("%d engine checks, %d failed\n", g_run, g_failed);
   return g_failed == 0 ? 0 : 1;

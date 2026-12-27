@@ -117,6 +117,10 @@ void FlowService::OnEncryptor(
       base::BindPostTask(ui, base::BindRepeating(&FlowService::OnArrived,
                                                  weak_factory_.GetWeakPtr())),
       base::BindPostTask(ui, base::BindRepeating(&FlowService::OnSent,
+                                                 weak_factory_.GetWeakPtr())),
+      base::BindPostTask(ui, base::BindRepeating(&FlowService::OnCard,
+                                                 weak_factory_.GetWeakPtr())),
+      base::BindPostTask(ui, base::BindRepeating(&FlowService::OnRelay,
                                                  weak_factory_.GetWeakPtr())));
   base::FilePath downloads;
   if (Profile* profile = ProfileManager::GetLastUsedProfileIfLoaded()) {
@@ -271,6 +275,52 @@ void FlowService::Reset() {
   Post(base::BindOnce([](FlowRunner* r) { r->Reset(); }));
 }
 
+// ---- The person's other computers, through their Slick account ------------
+
+void FlowService::OnAccountNews(
+    base::WeakPtr<browser_sync::PrivateSyncProviderHost> host) {
+  Start();
+  account_.Look(std::move(host));
+}
+
+void FlowService::OnCard(Bytes card) {
+  account_.SetCard(std::move(card));
+}
+
+void FlowService::OnRelay(std::string device,
+                          std::string file,
+                          Bytes envelope) {
+  account_.Relay(device, file, std::move(envelope));
+}
+
+void FlowService::SetAccount(std::vector<AccountDevice> devices) {
+  Post(base::BindOnce(
+      [](std::vector<AccountDevice> devices, FlowRunner* r) {
+        r->SetAccount(std::move(devices));
+      },
+      std::move(devices)));
+}
+
+void FlowService::Relayed(const std::string& file, bool ok) {
+  Post(base::BindOnce(
+      [](std::string file, bool ok, FlowRunner* r) {
+        r->Relayed(std::move(file), ok);
+      },
+      file, ok));
+}
+
+void FlowService::TakeRelayed(Bytes envelope,
+                              base::OnceCallback<void(Engine::Taken)> done) {
+  auto reply = base::BindPostTask(
+      base::SingleThreadTaskRunner::GetCurrentDefault(), std::move(done));
+  Post(base::BindOnce(
+      [](Bytes envelope, base::OnceCallback<void(Engine::Taken)> reply,
+         FlowRunner* r) {
+        std::move(reply).Run(r->TakeRelayed(std::move(envelope)));
+      },
+      std::move(envelope), std::move(reply)));
+}
+
 // ---- Telling the person ---------------------------------------------------
 
 void FlowService::OnArrived(std::string from,
@@ -298,6 +348,10 @@ void FlowService::OnSent(std::string to, int how) {
   } else if (how == 0) {
     Notify("slick-flow-sent", "Waiting for " + to,
            "It arrives when Slick is open there, on the same Wi-Fi.");
+  } else if (how == 2) {
+    Notify("slick-flow-sent", "Waiting to send to " + to,
+           "It leaves once this computer is online and signed in to your "
+           "Slick account.");
   } else {
     Notify("slick-flow-sent", "Sent to " + to, std::string());
   }

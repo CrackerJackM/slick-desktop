@@ -75,9 +75,7 @@ function checkPassword(name, password, again) {
 }
 
 const system = () => /Mac/.test(navigator.userAgent) ? 'Mac' : /Windows/.test(navigator.userAgent) ? 'Windows PC' : 'Computer';
-// Padded, so the length says nothing about the name.
-const sealDevice = async (key, name) =>
-    s.sealText(await s.deviceKey(key), 'device', JSON.stringify({name, system: system()}).padEnd(256));
+const sealDevice = async (key, name) => s.sealDevice(await s.deviceKey(key), {name, system: system()});
 
 // `fresh`: whatever this computer synced with before was something else.
 async function keep(name, device, key, {token, device: id}) {
@@ -86,7 +84,9 @@ async function keep(name, device, key, {token, device: id}) {
     const before = await saved();
     const fresh = before?.mark !== mark || before.sync === 'blocked' || !!before.fresh;
     await memory.set({key: s.b64(key)});
-    await local.set({account: {name, token, id, device, mark, fresh}});
+    // Computers' names have a key of their own, which stays when the account
+    // key goes at the end of setup.
+    await local.set({account: {name, token, id, device, mark, fresh}, names: s.b64(await s.deviceKey(key))});
   });
   chrome.runtime.sendMessage('changed').catch(() => {});
 }
@@ -223,15 +223,11 @@ async function drawDevices(account) {
     if (e.code === 401) chrome.runtime.sendMessage('changed').catch(() => {});
     return;
   }
-  // Names are sealed with the account key, which is gone once setup is done,
-  // so this computer keeps the names' own key.
-  const {key} = await memory.get('key');
-  let {names} = await local.get('names');
-  if (key) { names = s.b64(await s.deviceKey(s.unb64(key))); await local.set({names}); }
+  const {names} = await local.get('names');
   const rows = [];
   for (const d of answer.devices) {
     let about = {name: 'Unknown computer', system: ''};
-    try { about = JSON.parse(await s.unsealText(s.unb64(names), 'device', d.sealed)); } catch {}
+    try { about = await s.openDevice(s.unb64(names), d.sealed); } catch {}
     const li = document.createElement('li'), text = document.createElement('span'), hint = document.createElement('span');
     text.className = 'about'; text.textContent = about.name;
     hint.className = 'hint'; hint.textContent = d.id === answer.me ? 'This computer' : `${about.system}, last seen ${ago(d.seen * 1000)}`;

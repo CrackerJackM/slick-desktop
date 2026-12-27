@@ -35,6 +35,8 @@ changes. It keeps no addresses and no request log.
 
 - **A weak password.** Whoever copies the server's database can try passwords at 1,000,000 rounds each. The page asks for
   at least 12 characters.
+- **A server that lies about who is on the account.** It can't add a computer or change what one says about itself, but it can hide
+  one, or keep showing one that was signed out. Quick Shift would still offer that one, and seal for it.
 - **A computer that was already in.** Signing it out stops it from fetching anything new. It keeps what it had. Changing
   the password signs out all others but doesn't change the account key.
 - **A server that deletes or withholds data.** The browsers keep their own copies.
@@ -54,8 +56,16 @@ HTTPS, under `/account/v1/`. Except for the first five, `Authorization: Bearer <
 | `GET devices`, `POST device`, `POST signout` | list, rename this one, sign out this or another |
 | `GET vault`, `POST vault` | the one vault of the account |
 | `GET object`, `PUT object`, `POST collect` | encrypted pieces. A write names the revision it replaces, or fails with 409 |
-| `GET news` | whether something changed; `wait=1` holds the answer until it does |
+| `GET news` | whether something changed: sync data, the list of computers, or a waiting message; `wait=1` holds the answer until it does |
 | `POST shift`, `GET shift`, `POST shift-done` | Quick Shift messages, already sealed for one device; kept 30 days at most |
+
+## Quick Shift between the account's computers
+
+Each computer makes its own Quick Shift keys, as it does for linking a phone. Its public half, the card, goes into its own
+sealed entry in the list of computers. So only the account's computers can read cards or add one. A message is sealed for one
+computer and signed by the sender, exactly as between linked devices, and only then handed to the server. The receiver
+takes it only from a computer on the list, with a number higher than the last, and tells the server it is done once it is kept.
+The server sees which computer sends to which, when, and how much.
 
 Accounts need a one-time invite code (`node accounts.js invite <folder>`), so strangers can't fill the server.
 Wrong passwords are limited per sender and, much more loosely, per account each hour. Large and unfinished requests are

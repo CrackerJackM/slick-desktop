@@ -290,7 +290,7 @@ def layer_account(helium):
          "  std::optional<std::string> provider_message_;\n  // Slick: what TellSlickAccount() said last.\n  std::string told_slick_;\n")
     cc = sync / 'private_sync_coordinator.cc'
     edit(cc, '#include "chrome/browser/profiles/profile_keyed_service_factory.h"\n',
-         '#include "chrome/browser/profiles/profile_keyed_service_factory.h"\n#include "chrome/browser/slick/account/account_id.h"\n')
+         '#include "chrome/browser/profiles/profile_keyed_service_factory.h"\n#include "chrome/browser/slick/account/account_id.h"\n#include "chrome/browser/slick/flow/flow_service.h"\n')
     edit(cc, """    setup_->step = PrivateSyncSetupStep::kRecoveringKey;
   } else {
     setup_->step = PrivateSyncSetupStep::kEnteringRecoveryKey;
@@ -400,6 +400,13 @@ void PrivateSyncCoordinator::TellSlickAccount() {
   std::optional<private_sync_prefs::Configuration> configuration =
       private_sync_prefs::ReadConfiguration(*prefs_);
 """, """                                            const std::string& vault_uuid) {
+  // Slick: something for Quick Shift, not for sync.
+  if (provider_id == kSlickAccountProviderId && vault_uuid == kSlickShiftVault) {
+    slick::flow::FlowService::GetInstance()->OnAccountNews(
+        providers_->GetWeakPtr());
+    return;
+  }
+
   std::optional<private_sync_prefs::Configuration> configuration =
       private_sync_prefs::ReadConfiguration(*prefs_);
   // Slick: only the person signing in to another account does this. A server

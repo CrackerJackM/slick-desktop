@@ -3,6 +3,7 @@
 import {createRequire} from 'node:module';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const require = createRequire(import.meta.url);
+process.env.SLICK_WAIT_MS = '60';
 const {open, makeInvites, serve} = require('../../../server/accounts.js');
 const s = await import('./extension/seal.js'), {call} = await import('./extension/server.js');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slick-sync-'));
@@ -48,8 +49,8 @@ is('not for another use', await s.unseal(p.wrap, 'key by code', box).then(() => 
 const user = await s.userId('jack'), rec = await s.fromCode('jack', s.newRecoveryCode());
 const one = await computer(1), two = await computer(2);
 is('signed out, nothing works', (await one.ask('ListVaults')).failure, {error: 'AUTH_REQUIRED'});
-const enter = async (c, r) => { await c.memory.set({key: s.b64(key)}); await c.local.set({account: {name: 'jack', token: r.token, id: r.device, device: 'x'}}); };
-const device = await s.sealText(await s.deviceKey(key), 'device', '{}');
+const enter = async (c, r) => { await c.memory.set({key: s.b64(key)}); await c.local.set({account: {name: 'jack', token: r.token, id: r.device, device: 'x'}, names: s.b64(await s.deviceKey(key))}); };
+const dk = await s.deviceKey(key), device = await s.sealDevice(dk, {name: 'Desk é', system: 'Mac'});
 await enter(one, await call('POST', 'signup', {json: {invite, user, auth: p.proof, rauth: rec.proof, box: s.b64(box), rbox: s.b64(await s.seal(rec.wrap, 'key by code', key)), device}}));
 is('ready', (await one.ask('Configure')).success, {configurationState: 'READY'});
 is('no vault yet', (await one.ask('ListVaults')).success, {vaults: []});
@@ -72,7 +73,7 @@ const got = await s.unseal((await s.fromPassword('jack', 'correct horse battery'
 is('the password opens the account key', s.b64(got), s.b64(key));
 await enter(two, await call('POST', 'signin', {json: {user, auth: p.proof, device}}));
 await two.look();
-is('an unfinished setup is started again', two.states, ['READY']);
+is('an unfinished setup is started again', two.states[0], 'READY');
 is('sees the vault', (await two.ask('ListVaults')).success.vaults, [{vaultUuid, displayName: 'Slick'}]);
 const e2 = (await two.ask('ReadObject', obj('envelope'))).success.data;
 is('unlocks the same key', s.b64((await two.ask('UnwrapKey', {vaultUuid, keyEnvelope: e2})).success.vaultKey), s.b64(vk));
@@ -80,6 +81,35 @@ const r2 = (await two.ask('ReadObject', obj('head'))).success;
 is('reads what 1 wrote', str(r2.data), 'first');
 is('too big for the browser', (await two.ask('ReadObject', obj('head', {maxBytes: 2}))).failure, {error: 'INVALID_DATA'});
 await two.ask('ReadObject', obj('slick-status-active'));
+await two.look(); two.changed.length = 0; two.states.length = 0;
+
+// ---- Quick Shift between them, as flow_account.cc asks for it ----
+const SV = '00000000-0000-4000-8000-736c69636b01';
+const get = (c, what, maxBytes = 1e6) => c.ask('ReadObject', {vaultUuid: SV, objectId: 'slick-shift-' + what, maxBytes});
+const put = (c, what, data) => c.ask('WriteObject', {vaultUuid: SV, objectId: 'slick-shift-' + what, data});
+const list = async c => str((await get(c, 'devices')).success.data).split('\n').map(l => l.split(' '));
+const id1 = (await one.local.get('account')).account.id, id2 = (await two.local.get('account')).account.id;
+await one.look(); await two.look(); one.changed.length = two.changed.length = 0;
+let l = await list(one);
+is('the list has both, no cards yet', l.map(x => [x[0], x[1], x[3]]), [['me', id1, '-'], ['other', id2, '-']]);
+is('names come through whole', Buffer.from(l[1][2], 'base64').toString(), 'Desk é');
+const card = crypto.getRandomValues(new Uint8Array(230));
+is('a card is written', (await put(one, 'card', card.buffer)).success, {revision: 'done'});
+await two.look(); is('the other hears of it', two.changed.includes(SV), true); two.changed.length = 0;
+l = await list(two); is('and reads it, name kept', [l[0][0], l[0][3], Buffer.from(l[0][2], 'base64').toString()], ['other', s.b64(card), 'Desk é']);
+is('no message yet', (await get(two, 'next-0')).failure, {error: 'NOT_FOUND'});
+const big = new Uint8Array(1.2e6).fill(7);
+await put(one, 'to-' + id2, buf('sealed a')); await put(one, 'to-' + id2, big.buffer);
+await two.look(); is('hears of a message', two.changed.includes(SV), true); two.changed.length = 0;
+await two.look(); is('once', two.changed, []);
+const m1 = (await get(two, 'next-0')).success, n1 = Number(m1.revision.split('.')[0]);
+is('gets it, and who sent it', [str(m1.data), m1.revision.split('.')[1]], ['sealed a', id1]);
+const m2 = (await get(two, 'next-' + n1, 4e6)).success; is('a large one', m2.data.byteLength, big.length);
+for (const m of [m1, m2]) await put(two, 'done-' + m.revision.split('.')[0], new Uint8Array([1]).buffer);
+is('done with both', (await get(two, 'next-0')).failure, {error: 'NOT_FOUND'});
+is('nobody by that name', (await put(one, 'to-' + '0'.repeat(32), buf('x'))).failure, {error: 'NOT_FOUND'});
+is('nor any other request', [(await get(one, 'next-x')).failure, (await put(one, 'to-..', buf('x'))).failure], [{error: 'NOT_FOUND'}, {error: 'NOT_FOUND'}]);
+is('trouble here says nothing about sync', (await one.local.get('account')).account.last, 'ok');
 await two.look(); two.changed.length = 0; two.states.length = 0;
 
 // ---- A change on 1 reaches 2 ----

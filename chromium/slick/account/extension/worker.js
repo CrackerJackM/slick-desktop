@@ -11,7 +11,7 @@
 // until setup is finished.
 
 import {ServerError, call} from './server.js';
-import {b64, seal, sealText, unb64, unseal, vaultKey} from './seal.js';
+import {b64, openDevice, seal, sealDevice, sealText, unb64, unseal, vaultKey} from './seal.js';
 
 const api = (globalThis.browser ?? chrome).syncVaultProvider;
 const local = chrome.storage.local, memory = chrome.storage.session;
@@ -20,6 +20,9 @@ const PAGE = 'account.html';
 // to another account. Also in account_id.h.
 const START_OVER = '00000000-0000-4000-8000-736c69636b00';
 const STATUS = 'slick-status-';
+// Quick Shift between the account's computers. Also in account_id.h.
+const SHIFT = 'slick-shift-', SHIFT_VAULT = '00000000-0000-4000-8000-736c69636b01';
+const tellShift = () => api.notifyVaultChanged({vaultUuid: SHIFT_VAULT}).catch(() => {});
 
 const saved = async () => (await local.get('account')).account || null;
 // The page takes the same lock when it signs in or out, so neither undoes the
@@ -59,7 +62,7 @@ function answer(event, work) {
     } catch (e) {
       response = {failure: await failure(e, account?.token)};
       // A missing or changed object is an ordinary answer, not trouble.
-      if (!(e instanceof ServerError && (e.code === 404 || e.code === 409))) await note({last: outcome(e)}, account?.token);
+      if (!(e instanceof ServerError && (e.code === 404 || e.code === 409)) && !request.objectId?.startsWith(SHIFT)) await note({last: outcome(e)}, account?.token);
     }
     running.delete(request.requestId);
     // Fails when the browser stopped waiting. Nothing to do about that.
@@ -96,6 +99,7 @@ answer(api.onCreateVaultRequested, async (r, {token}, signal) => {
 const worked = token => note({last: 'ok', when: Date.now()}, token);
 
 answer(api.onReadObjectRequested, async (r, {token}, signal) => {
+  if (r.objectId.startsWith(SHIFT)) return readShift(r.objectId.slice(SHIFT.length), r.maxBytes, token, signal);
   if (r.objectId.startsWith(STATUS)) {
     // Not an object: the browser saying how sync is doing. It only does so once
     // setup is saved, so the account key isn't needed here any more.
@@ -110,6 +114,7 @@ answer(api.onReadObjectRequested, async (r, {token}, signal) => {
 });
 
 answer(api.onWriteObjectRequested, async (r, {token}, signal) => {
+  if (r.objectId.startsWith(SHIFT)) return writeShift(r.objectId.slice(SHIFT.length), r.data, token, signal);
   const more = (r.expectedRevision == null ? '' : '&if=' + encodeURIComponent(r.expectedRevision)) +
       (r.retentionEpoch == null ? '' : '&epoch=' + r.retentionEpoch);
   const {rev} = await call('PUT', object(r, more), {token, signal, bytes: r.data});
@@ -131,13 +136,59 @@ answer(api.onUnwrapKeyRequested, async r => {
   return {vaultKey: key.buffer};
 });
 
+// ---- Quick Shift: what flow_account.cc asks for ----
+async function namesKey() {
+  const {names} = await local.get('names');
+  if (!names) throw new Error('no key for names');
+  return unb64(names);
+}
+const wide = s => b64(new TextEncoder().encode(s));
+async function readShift(what, most, token, signal) {
+  if (what === 'devices') {
+    const [{me, devices}, key] = [await call('GET', 'devices', {token, signal}), await namesKey()];
+    const lines = [];
+    for (const d of devices) {
+      let about = {};
+      try { about = await openDevice(key, d.sealed); } catch {}
+      lines.push([d.id === me ? 'me' : 'other', d.id, wide(String(about.name || 'Computer')), about.card || '-'].join(' '));
+    }
+    return {data: new TextEncoder().encode(lines.join('\n')).buffer, revision: 'list'};
+  }
+  const after = /^next-(\d{1,16})$/.exec(what)?.[1];
+  if (!after) throw new ServerError(404);
+  const got = await call('GET', 'shift?after=' + after, {token, signal});
+  if (!got) throw new ServerError(404);
+  if (got.bytes.byteLength > most) throw new Error('bad message');
+  return {data: got.bytes, revision: `${got.headers.get('x-number')}.${got.headers.get('x-sender')}`};
+}
+async function writeShift(what, data, token, signal) {
+  let m;
+  if (what === 'card') {
+    // This computer's keys for Quick Shift, for the others to read.
+    const {me, devices} = await call('GET', 'devices', {token, signal}), key = await namesKey();
+    const {name, system} = await openDevice(key, devices.find(d => d.id === me).sealed);
+    await call('POST', 'device', {token, signal, json: {device: await sealDevice(key, {name, system, card: b64(data)})}});
+  } else if ((m = /^to-([0-9a-f]{32})$/.exec(what))) {
+    await call('POST', 'shift?to=' + m[1], {token, signal, bytes: data});
+  } else if ((m = /^done-(\d{1,16})$/.exec(what))) {
+    await call('POST', 'shift-done', {token, signal, json: {n: Number(m[1])}});
+  } else throw new ServerError(404);
+  return {revision: 'done'};
+}
+
 // ---- Hearing about other computers, and finishing a setup that broke off ----
-async function look() {
+let told = false;
+// Says whether something was new. With `wait`, the server holds the answer until
+// something is, or for half a minute.
+async function look(wait) {
   const account = await saved();
   // `fresh` first needs hello() to tell the browser to start over.
-  if (!account?.token || account.fresh) return;
+  if (!account?.token || account.fresh) return false;
+  // Quick Shift hears of a worker that just started, as after opening the browser.
+  if (!told) { told = true; tellShift(); }
   try {
-    const {change} = await call('GET', `news?change=${account.change || 0}`, {token: account.token});
+    const had = account.shift || 0;
+    const {change, shift, devices} = await call('GET', `news?change=${account.change || 0}&shift=${had}&devices=${account.devices || 'none'}${wait ? '&wait=1' : ''}`, {token: account.token});
     const {done, vault, last} = await saved() || {};
     // Not finished: the browser starts over from the beginning.
     if (!done) await api.notifyProviderStateChanged({state: 'READY'});
@@ -145,12 +196,26 @@ async function look() {
       await api.notifyVaultChanged({vaultUuid: vault});
     }
     if (last === 'offline') await note({last: 'ok'}, account.token);
+    const passed = shift > had || devices !== account.devices;
+    if (passed && await note({shift: Math.max(shift, had), devices}, account.token)) tellShift();
+    return passed || change !== (account.change || 0);
   } catch (e) {
     if (e instanceof ServerError && e.code === 401) await signedOut(account.token);
     await note({last: outcome(e)}, account.token);
+    return false;
   }
 }
-chrome.alarms.onAlarm.addListener(async () => { if ((await saved())?.fresh) await hello(); await look(); });
+// Something is always waiting for news while signed in, so what another
+// computer sends arrives at once. The alarm starts it again if it ended.
+let listening = null, more = false;
+async function listen() {
+  do { more = false; } while (await look(true) || more);
+}
+chrome.alarms.onAlarm.addListener(async () => {
+  if ((await saved())?.fresh) await hello();
+  more = true;
+  await (listening ??= listen().finally(() => { listening = null; }));
+});
 // Asked for again each time the worker starts; the same name replaces the old one.
 chrome.alarms.get('look').then(a => a || chrome.alarms.create('look', {periodInMinutes: 0.5}));
 async function hello() {
@@ -160,6 +225,7 @@ async function hello() {
     await note({fresh: false}, account.token);
   }
   if (account) await api.notifyProviderStateChanged({state: account.token ? 'READY' : 'AUTH_REQUIRED'});
+  tellShift();
 }
 chrome.runtime.onStartup.addListener(() => { hello(); look(); });
 

@@ -109,13 +109,17 @@ FlowRunner::FlowRunner(base::FilePath folder,
                        scoped_refptr<os_crypt_async::Encryptor> encryptor,
                        StateCallback changed,
                        ArrivedCallback arrived,
-                       SentCallback sent)
+                       SentCallback sent,
+                       CardCallback card,
+                       RelayCallback relay)
     : folder_(std::move(folder)),
       device_name_(std::move(device_name)),
       encryptor_(std::move(encryptor)),
       changed_(std::move(changed)),
       arrived_(std::move(arrived)),
-      sent_(std::move(sent)) {}
+      sent_(std::move(sent)),
+      card_(std::move(card)),
+      relay_(std::move(relay)) {}
 
 FlowRunner::~FlowRunner() = default;
 
@@ -154,6 +158,7 @@ void FlowRunner::Open() {
         base::DeleteFile(f);
       }
     }
+    card_.Run(engine_->Card());
   }
   Changed();
 }
@@ -280,15 +285,40 @@ void FlowRunner::SendText(std::string peer,
                           std::string text) {
   const Bytes to = FromHex(peer);
   const std::string name = NameOf(to);
-  const bool online = engine_->IsOnline(to);
+  const int how = HowSent(to);
   const bool kept = engine_->SendText(to, kind, text);
-  sent_.Run(name, !kept ? -1 : online ? 1 : 0);
+  sent_.Run(name, kept ? how : -1);
+}
+
+int FlowRunner::HowSent(const Bytes& peer) const {
+  if (engine_->IsAccount(peer)) {
+    return engine_->account_ready() ? 1 : 2;
+  }
+  return engine_->IsOnline(peer) ? 1 : 0;
+}
+
+void FlowRunner::SetAccount(std::vector<AccountDevice> devices) {
+  engine_->SetAccount(devices);
+}
+
+void FlowRunner::Relayed(std::string file, bool ok) {
+  engine_->Relayed(file, ok);
+}
+
+Engine::Taken FlowRunner::TakeRelayed(Bytes envelope) {
+  return engine_->TakeRelayed(envelope);
+}
+
+void FlowRunner::Relay(const std::string& device,
+                       const std::string& file,
+                       const Bytes& envelope) {
+  relay_.Run(device, file, envelope);
 }
 
 void FlowRunner::SendFiles(std::string peer, std::vector<base::FilePath> files) {
   const Bytes to = FromHex(peer);
   const std::string name = NameOf(to);
-  const bool online = engine_->IsOnline(to);
+  const int how = HowSent(to);
   bool kept = !files.empty();
   for (const base::FilePath& file : files) {
     std::optional<int64_t> size = base::GetFileSize(file);
@@ -305,7 +335,7 @@ void FlowRunner::SendFiles(std::string peer, std::vector<base::FilePath> files) 
                              base::StartsWith(mime, "image/")) &&
            kept;
   }
-  sent_.Run(name, !kept ? -1 : online ? 1 : 0);
+  sent_.Run(name, kept ? how : -1);
 }
 
 void FlowRunner::ForgetItem(std::string item, std::string peer, bool mine) {
@@ -344,9 +374,11 @@ base::FilePath FlowRunner::ItemFile(std::string item,
 }
 
 std::string FlowRunner::NameOf(const Bytes& peer) const {
-  for (const Peer& p : engine_->peers()) {
-    if (p.id == peer) {
-      return p.name;
+  for (const auto* list : {&engine_->peers(), &engine_->account()}) {
+    for (const Peer& p : *list) {
+      if (p.id == peer) {
+        return p.name;
+      }
     }
   }
   return std::string();
@@ -394,12 +426,15 @@ void FlowRunner::SendState() {
   }
 
   base::ListValue peers;
-  for (const Peer& p : engine_->peers()) {
-    base::DictValue peer;
-    peer.Set("id", base::HexEncode(p.id));
-    peer.Set("name", p.name);
-    peer.Set("online", engine_->IsOnline(p.id));
-    peers.Append(std::move(peer));
+  for (const auto* list : {&engine_->account(), &engine_->peers()}) {
+    for (const Peer& p : *list) {
+      base::DictValue peer;
+      peer.Set("id", base::HexEncode(p.id));
+      peer.Set("name", p.name);
+      peer.Set("account", list == &engine_->account());
+      peer.Set("online", engine_->IsOnline(p.id));
+      peers.Append(std::move(peer));
+    }
   }
   state.Set("peers", std::move(peers));
 
@@ -411,6 +446,7 @@ void FlowRunner::SendState() {
     item.Set("id", base::HexEncode(i.id));
     item.Set("peer", base::HexEncode(i.peer));
     item.Set("from", NameOf(i.peer));
+    item.Set("account", engine_->IsAccount(i.peer));
     item.Set("mine", i.mine);
     item.Set("delivered", i.delivered);
     item.Set("date", static_cast<double>(i.date));

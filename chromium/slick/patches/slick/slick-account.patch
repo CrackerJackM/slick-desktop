@@ -38,11 +38,13 @@ diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
 index 6ac6ed8..e51fce5 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -1050,6 +1050,7 @@ source_set("core") {
+@@ -1050,6 +1050,9 @@ source_set("core") {
      "helium_noise/helium_noise_settings.h",
      "icon_manager.cc",
      "intranet_redirect_detector.cc",
 +    "slick/account/account_id.h",
++    "slick/flow/flow_account.cc",
++    "slick/flow/flow_account.h",
      "slick/flow/flow_menu.cc",
      "slick/flow/flow_menu.h",
      "slick/flow/flow_runner.cc",

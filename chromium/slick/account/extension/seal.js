@@ -73,6 +73,10 @@ export async function unseal(key, about, bytes) {
 // Separate keys for separate jobs, all from the account key.
 export const vaultKey = account => expand(account, 'vault');
 export const deviceKey = account => expand(account, 'devices');
+// A computer as the others see it: its name, its system, and once it has one, its
+// card for Quick Shift. Padded, so the length says nothing about the name.
+export const sealDevice = (key, about) => sealText(key, 'device', JSON.stringify(about).padEnd(1536));
+export const openDevice = async (key, sealed) => JSON.parse(await unsealText(key, 'device', sealed));
 // Tells one account key from another without giving it away.
 export const mark = async account => b64(await expand(account, 'mark'));
 export const sealText = async (key, about, s) => b64(await seal(key, about, text.encode(s)));

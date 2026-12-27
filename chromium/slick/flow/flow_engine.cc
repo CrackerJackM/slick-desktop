@@ -110,6 +110,13 @@ Item& Item::operator=(const Item&) = default;
 Item& Item::operator=(Item&&) noexcept = default;
 Item::~Item() = default;
 
+AccountDevice::AccountDevice() = default;
+AccountDevice::AccountDevice(const AccountDevice&) = default;
+AccountDevice::AccountDevice(AccountDevice&&) noexcept = default;
+AccountDevice& AccountDevice::operator=(const AccountDevice&) = default;
+AccountDevice& AccountDevice::operator=(AccountDevice&&) noexcept = default;
+AccountDevice::~AccountDevice() = default;
+
 Engine::Waiting::Waiting() = default;
 Engine::Waiting::Waiting(const Waiting&) = default;
 Engine::Waiting::Waiting(Waiting&&) noexcept = default;
@@ -168,6 +175,16 @@ bool Engine::Load(const Bytes& state) {
     }
     peers_.push_back(*std::move(peer));
   }
+  // Not there in what an older Slick saved.
+  if (const Cbor::Array* account = ArrayAt(*map, "account")) {
+    for (const Cbor& c : *account) {
+      std::optional<Peer> peer = Peer::FromCbor(c);
+      if (!peer) {
+        return false;
+      }
+      account_.push_back(*std::move(peer));
+    }
+  }
   for (const Cbor& c : *items) {
     const Bytes* item = BytesAt(c, "id");
     const Bytes* peer = BytesAt(c, "peer");
@@ -219,9 +236,12 @@ bool Engine::Load(const Bytes& state) {
 }
 
 bool Engine::Save() {
-  Cbor::Array peers, items, waiting, accepted;
+  Cbor::Array peers, account, items, waiting, accepted;
   for (const Peer& p : peers_) {
     peers.push_back(p.ToCbor());
+  }
+  for (const Peer& p : account_) {
+    account.push_back(p.ToCbor());
   }
   for (const Item& i : items_) {
     items.push_back(Cbor(Cbor::Map{
@@ -255,6 +275,7 @@ bool Engine::Save() {
                {"tls-key", Cbor(identity_.private_key)},
                {"tls-cert", Cbor(identity_.certificate)},
                {"peers", Cbor(std::move(peers))},
+               {"account", Cbor(std::move(account))},
                {"items", Cbor(std::move(items))},
                {"waiting", Cbor(std::move(waiting))},
                {"accepted", Cbor(std::move(accepted))},
@@ -307,8 +328,16 @@ void Engine::Erase(const std::vector<std::string>& files) {
 }
 
 const Peer* Engine::FindPeer(const Bytes& id) const {
-  const auto it = std::ranges::find(peers_, id, &Peer::id);
-  return it == peers_.end() ? nullptr : &*it;
+  if (const auto it = std::ranges::find(peers_, id, &Peer::id);
+      it != peers_.end()) {
+    return &*it;
+  }
+  const auto it = std::ranges::find(account_, id, &Peer::id);
+  return it == account_.end() ? nullptr : &*it;
+}
+
+bool Engine::IsAccount(const Bytes& peer) const {
+  return std::ranges::find(account_, peer, &Peer::id) != account_.end();
 }
 
 const Peer* Engine::FindByFingerprint(const Bytes& print) const {
@@ -375,13 +404,18 @@ bool Engine::ConfirmPairing() {
   }
   const Peer peer = *asking_;
   const std::vector<Peer> before = peers_;
+  const std::vector<Peer> account_before = account_;
   std::erase_if(peers_, [&](const Peer& p) { return p.id == peer.id; });
+  std::erase_if(account_, [&](const Peer& p) { return p.id == peer.id; });
   peers_.push_back(peer);
   if (!Save()) {
     peers_ = before;
+    account_ = account_before;
     return false;
   }
   CancelPairing();
+  relayed_.erase(peer.id);
+  routes_.erase(peer.id);
   // The phone may already have been tried while it was a stranger.
   tries_.clear();
   host_->Changed();
@@ -409,6 +443,185 @@ void Engine::Remove(Bytes peer) {
     Drop(id);
   }
   host_->Changed();
+}
+
+// ---- Computers on the same Slick account ----------------------------------
+
+Bytes Engine::Card() const {
+  return usable_ ? keys_.ToPeer(name_, identity_.Fingerprint()).ToCbor().Encode()
+                 : Bytes();
+}
+
+void Engine::SetAccount(const std::vector<AccountDevice>& devices) {
+  if (!usable_) {
+    return;
+  }
+  std::vector<Peer> now;
+  std::map<Bytes, std::string> routes;
+  for (const AccountDevice& d : devices) {
+    const std::optional<Cbor> card = Cbor::Decode(d.card);
+    std::optional<Peer> peer = card ? Peer::FromCbor(*card) : std::nullopt;
+    // A paired device keeps its own way of being reached.
+    if (!peer || peer->id == keys_.id || routes.contains(peer->id) ||
+        std::ranges::find(peers_, peer->id, &Peer::id) != peers_.end()) {
+      continue;
+    }
+    if (!d.name.empty()) {
+      Peer named = *peer;
+      named.name = d.name;
+      // Only a name that can be read back from the saved state.
+      if (const auto c = Cbor::Decode(named.ToCbor().Encode());
+          c && Peer::FromCbor(*c)) {
+        peer = std::move(named);
+      }
+    }
+    routes[peer->id] = d.device;
+    now.push_back(*std::move(peer));
+  }
+
+  const auto same = [](const Peer& a, const Peer& b) {
+    return a.ToCbor().Encode() == b.ToCbor().Encode();
+  };
+  if (!std::ranges::equal(now, account_, same)) {
+    const std::vector<Peer> before = std::exchange(account_, std::move(now));
+    std::vector<std::string> files;
+    for (const Peer& p : before) {
+      const auto kept = std::ranges::find(account_, p.id, &Peer::id);
+      if (kept != account_.end() && same(*kept, p)) {
+        continue;
+      }
+      relayed_.erase(p.id);
+      if (kept != account_.end()) {
+        continue;
+      }
+      const std::vector<std::string> theirs =
+          Take([&](const Waiting& w) { return w.to == p.id; });
+      files.insert(files.end(), theirs.begin(), theirs.end());
+      std::erase_if(items_, [&](const Item& i) {
+        return i.peer == p.id && i.mine && !i.delivered;
+      });
+    }
+    if (Save()) {
+      Erase(files);
+    }
+  }
+  routes_ = std::move(routes);
+  account_ready_ = true;
+  host_->Changed();
+  PumpAccount();
+}
+
+// Hands over what waits for the account's computers, one message at a time and
+// in order.
+void Engine::PumpAccount() {
+  if (!account_ready_ || !relaying_.empty()) {
+    return;
+  }
+  for (const Waiting& w : waiting_) {
+    const auto route = routes_.find(w.to);
+    if (route == routes_.end()) {
+      continue;
+    }
+    const std::optional<Bytes> sealed = host_->ReadSealed(w.file);
+    if (!sealed) {
+      const Bytes id = w.id;
+      const Bytes to = w.to;
+      Forget(id, to, true);
+      return PumpAccount();
+    }
+    relaying_ = w.file;
+    host_->Relay(route->second, w.file, *sealed);
+    return;
+  }
+}
+
+void Engine::Relayed(const std::string& file, bool ok) {
+  if (relaying_.empty() || file != relaying_) {
+    return;
+  }
+  relaying_.clear();
+  if (!ok) {
+    // Until the host has seen the list again.
+    account_ready_ = false;
+    return;
+  }
+  const auto it = std::ranges::find(waiting_, file, &Waiting::file);
+  // Taken back meanwhile, or its computer left.
+  if (it != waiting_.end()) {
+    const Bytes id = it->id;
+    const Bytes to = it->to;
+    waiting_.erase(it);
+    if (std::ranges::none_of(waiting_, [&](const Waiting& w) {
+          return w.id == id && w.to == to;
+        })) {
+      for (Item& i : items_) {
+        if (i.id == id && i.peer == to && i.mine) {
+          i.delivered = true;
+        }
+      }
+      host_->Changed();
+    }
+    if (Save()) {
+      Erase({file});
+    }
+  }
+  PumpAccount();
+}
+
+Engine::Taken Engine::TakeRelayed(const Bytes& envelope) {
+  std::map<Bytes, uint64_t> none;
+  const Opened opened = Open(envelope, keys_, account_, &none);
+  if (opened.problem == Problem::kUnknownSender) {
+    return Taken::kUnknown;
+  }
+  if (!usable_ || opened.problem != Problem::kNone) {
+    return Taken::kDone;
+  }
+  const Peer from = opened.from;
+  const auto last = last_counters_.find(from.id);
+  if (last != last_counters_.end() && opened.message.counter <= last->second) {
+    return Taken::kDone;
+  }
+  std::unique_ptr<Session>& session = relayed_[from.id];
+  if (!session) {
+    session = std::make_unique<Session>(
+        keys_, from,
+        last == last_counters_.end() ? std::nullopt
+                                     : std::optional<uint64_t>(last->second),
+        [](const Bytes&) { return false; });
+    // The signature says who it is, so nobody has to say hello.
+    session->Take(Wire(Wire::Type::kHello, from.id).Encode());
+  }
+  Taken taken = Taken::kMore;
+  for (const Step& step :
+       session->Take(Wire(Wire::Type::kItem, envelope).Encode())) {
+    std::string file;
+    switch (step.type) {
+      case Step::Type::kReceivedFile:
+        if (std::optional<std::string> kept =
+                host_->KeepFile(*step.message.name, step.data)) {
+          file = *std::move(kept);
+        } else {
+          relayed_.erase(from.id);
+          return Taken::kFailed;
+        }
+        [[fallthrough]];
+      case Step::Type::kReceived:
+        if (!Keep(step.message, file, *session)) {
+          relayed_.erase(from.id);
+          return Taken::kFailed;
+        }
+        taken = Taken::kDone;
+        break;
+      case Step::Type::kClose:
+        relayed_.erase(from.id);
+        return Taken::kDone;
+      case Step::Type::kSend:
+      case Step::Type::kDelivered:
+        break;
+    }
+  }
+  return taken;
 }
 
 // ---- Sending --------------------------------------------------------------
@@ -532,6 +745,9 @@ void Engine::Delivered(const Bytes& id, const Bytes& peer) {
 
 // Hands over what waits for a device, one message at a time and in order.
 void Engine::Pump(const Bytes& peer) {
+  if (IsAccount(peer)) {
+    return PumpAccount();
+  }
   const auto live = live_.find(peer);
   Link* link = live == live_.end() ? nullptr : Get(live->second);
   if (!link || link->sending) {

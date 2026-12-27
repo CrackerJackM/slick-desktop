@@ -153,6 +153,13 @@ function serve(folder, port, ready) {
   };
   const recount = id => { if (sql('SELECT 1 FROM account WHERE id = ?').get(id)) usedBy.set(id, count(id)); else usedBy.delete(id); };
 
+  // Changes when a computer joins, leaves or writes something about itself.
+  const directory = account => {
+    const h = crypto.createHash('sha256');
+    for (const r of sql('SELECT id, sealed FROM device WHERE account = ? ORDER BY id').all(account)) h.update(r.id).update(sha(r.sealed));
+    return h.digest('hex').slice(0, 32);
+  };
+
   // Requests that wait for news, by account.
   const waiting = new Map();
   const wake = account => { for (const f of [...(waiting.get(account) || [])]) f(); };
@@ -274,7 +281,9 @@ function serve(folder, port, ready) {
       const v = await json(req), user = hex(v.user), given = proof(v.auth), sealed = v.device === undefined ? null : sealedDevice(v.device);
       const a = check(req, user, given, 'auth');
       // Without a device this only hands back the sealed key, so that the device can seal its own name first.
-      return { box: Buffer.from(a.box).toString('base64'), ...(sealed ? addDevice(a.id, sealed) : {}) };
+      const added = sealed ? addDevice(a.id, sealed) : {};
+      if (sealed) wake(a.id);
+      return { box: Buffer.from(a.box).toString('base64'), ...added };
     },
     'POST recover': async (req) => {
       const v = await json(req);
@@ -408,16 +417,17 @@ function serve(folder, port, ready) {
       sql('DELETE FROM shift WHERE target = ? AND n = ?').run(d.id, v.n);
       recount(d.account);
     },
-    // Answers when something is new, or after WAIT. `change` and `shift` are what the device already has.
+    // Answers when something is new, or after WAIT. `change`, `shift` and `devices` are what the device already has.
     'GET news': async (req, url, res) => {
-      const d = device(req), had = Number(url.searchParams.get('change') || 0), n = Number(url.searchParams.get('shift') || 0);
+      const d = device(req), had = Number(url.searchParams.get('change') || 0), n = Number(url.searchParams.get('shift') || 0), known = url.searchParams.get('devices');
       if (!Number.isSafeInteger(had) || !Number.isSafeInteger(n)) refuse(400, 'field');
       const look = () => ({
         change: (sql('SELECT change FROM vault WHERE account = ?').get(d.account) || { change: 0 }).change,
         shift: (sql('SELECT MAX(n) AS n FROM shift WHERE target = ?').get(d.id).n) || 0,
+        devices: directory(d.account),
       });
       let v = look();
-      if (url.searchParams.get('wait') === '1' && v.change === had && v.shift <= n) {
+      if (url.searchParams.get('wait') === '1' && v.change === had && v.shift <= n && (known === null || v.devices === known)) {
         const mine = waiting.get(d.account) || waiting.set(d.account, new Set()).get(d.account);
         if (mine.size >= LIMITS.devices * 2) refuse(429, 'slow');
         await new Promise(done => {

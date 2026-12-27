@@ -76,6 +76,10 @@ const code = async (...a) => (await call(...a)).code;
 
     const news = (await call('GET', 'news', { token: A2 })).v;
     is('head writes are counted', news.change, 2);
+    const dirs = `news?wait=1&change=${news.change}&devices=${news.devices}`, held = call('GET', dirs, { token: A2 });
+    await new Promise(r => setTimeout(r, 100));
+    await call('POST', 'device', { token: A2, json: { device: Buffer.alloc(60, 9).toString('base64') } });
+    is('a computer that changes is news', (await held).v.devices !== news.devices, true);
     const waits = call('GET', `news?wait=1&change=${news.change}`, { token: A2 });
     const cur = (await call('GET', obj('head'), { token: A1 })).h.get('x-revision');
     await code('PUT', obj('head', '&if=' + cur), { token: A1, raw: 'fresh' });

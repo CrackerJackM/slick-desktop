@@ -22,6 +22,12 @@ inline constexpr char kSlickStartOver[] =
 // The browser reads this object, which doesn't exist, to tell the extension
 // how sync is doing: active, starting, paused or blocked is added to it.
 inline constexpr char kSlickStatusObject[] = "slick-status-";
+// Quick Shift between the account's computers goes through objects that start
+// with this, in a vault that doesn't exist either. The extension passes that
+// vault as changed when Quick Shift should look. See flow_account.h.
+inline constexpr char kSlickShiftObject[] = "slick-shift-";
+inline constexpr char kSlickShiftVault[] =
+    "00000000-0000-4000-8000-736c69636b01";
 
 }  // namespace browser_sync
 

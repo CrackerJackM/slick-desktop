@@ -47,15 +47,24 @@ class FlowRunner : public Engine::Host {
   using ArrivedCallback = base::RepeatingCallback<
       void(std::string from, std::string kind, std::string text)>;
   // Something was handed to Flow: who for, and whether it is on its way (1),
-  // waiting for the device (0), or could not be kept (-1).
+  // waiting for the device (0), waiting for the account server (2), or could
+  // not be kept (-1).
   using SentCallback = base::RepeatingCallback<void(std::string to, int how)>;
+
+  // This computer's entry in its Slick account's list of computers.
+  using CardCallback = base::RepeatingCallback<void(Bytes card)>;
+  // A sealed message for the account server. Answer with Relayed().
+  using RelayCallback = base::RepeatingCallback<
+      void(std::string device, std::string file, Bytes envelope)>;
 
   FlowRunner(base::FilePath folder,
              std::string device_name,
              scoped_refptr<os_crypt_async::Encryptor> encryptor,
              StateCallback changed,
              ArrivedCallback arrived,
-             SentCallback sent);
+             SentCallback sent,
+             CardCallback card,
+             RelayCallback relay);
   FlowRunner(const FlowRunner&) = delete;
   FlowRunner& operator=(const FlowRunner&) = delete;
   ~FlowRunner() override;
@@ -72,6 +81,10 @@ class FlowRunner : public Engine::Host {
   void SendText(std::string peer, std::string kind, std::string text);
   void SendFiles(std::string peer, std::vector<base::FilePath> files);
   void ForgetItem(std::string item, std::string peer, bool mine);
+  // See Engine.
+  void SetAccount(std::vector<AccountDevice> devices);
+  void Relayed(std::string file, bool ok);
+  Engine::Taken TakeRelayed(Bytes envelope);
   // Forgets every device, item and key.
   void Reset();
   // The whole text of an item, or where its file is. Empty if it's gone.
@@ -89,6 +102,9 @@ class FlowRunner : public Engine::Host {
   void Dial(int link, const std::string& address, uint16_t port) override;
   void Write(int link, const Bytes& bytes) override;
   void Close(int link) override;
+  void Relay(const std::string& device,
+             const std::string& file,
+             const Bytes& envelope) override;
   void Changed() override;
   void Arrived(const Item& item) override;
 
@@ -101,6 +117,7 @@ class FlowRunner : public Engine::Host {
                        const std::string& peer,
                        bool mine) const;
   std::string NameOf(const Bytes& peer) const;
+  int HowSent(const Bytes& peer) const;
   void SendState();
 
   void Tick();
@@ -128,6 +145,8 @@ class FlowRunner : public Engine::Host {
   const StateCallback changed_;
   const ArrivedCallback arrived_;
   const SentCallback sent_;
+  const CardCallback card_;
+  const RelayCallback relay_;
   base::FilePath downloads_;
 
   std::unique_ptr<Engine> engine_;

@@ -63,9 +63,10 @@ function ask(title, text, yes, act) {
 
 function drawDevices() {
   $('devices').replaceChildren(...state.peers.map(p => {
-    const d = make('div', p.online ? 'device online' : 'device');
-    d.append(make('span', 'dot'), make('span', '', p.name), make('span', 'hint', p.online ? 'Connected' : 'Not nearby'),
-      button('Remove', 'ghost', () => ask(`Remove ${p.name}?`,
+    const d = make('div', p.online || p.account ? 'device online' : 'device');
+    d.append(make('span', 'dot'), make('span', '', p.name), make('span', 'hint', p.account ? 'On your Slick account' : p.online ? 'Connected' : 'Not nearby'));
+    // Signing it out, on the account page, is what removes one of those.
+    if (!p.account) d.append(button('Remove', 'ghost', () => ask(`Remove ${p.name}?`,
         'Nothing more is sent to it or taken from it, and items still waiting for it are dropped. What it already has stays there.',
         'Remove', () => tell('flowRemove', p.id))));
     return d;
@@ -92,7 +93,7 @@ function drawItem(item) {
   }
   const who = item.from || 'a removed device';
   const facts = [];
-  if (item.mine) facts.push(item.delivered ? `Delivered to ${who}` : `Waiting for ${who}`);
+  if (item.mine) facts.push(item.account ? `${item.delivered ? 'Sent' : 'Sending'} to ${who}` : item.delivered ? `Delivered to ${who}` : `Waiting for ${who}`);
   else facts.push(`From ${who}`);
   if (isFile) facts.push(sizeText(item.size));
   facts.push(when(item.date));

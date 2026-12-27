@@ -21,6 +21,7 @@
 #include "base/observer_list_types.h"
 #include "base/threading/thread.h"
 #include "base/values.h"
+#include "chrome/browser/slick/flow/flow_account.h"
 
 class Profile;
 
@@ -32,7 +33,7 @@ namespace slick::flow {
 
 class FlowRunner;
 
-class FlowService {
+class FlowService : public FlowAccount::Delegate {
  public:
   class Observer : public base::CheckedObserver {
    public:
@@ -74,11 +75,22 @@ class FlowService {
                     base::WeakPtr<Profile> profile);
   void Reset();
 
+  // Something is new on the Slick account that `host` reaches: signed in or
+  // out, another computer, or a message from one.
+  void OnAccountNews(
+      base::WeakPtr<browser_sync::PrivateSyncProviderHost> host);
+
  private:
   friend class base::NoDestructor<FlowService>;
 
   FlowService();
-  ~FlowService();
+  ~FlowService() override;
+
+  // FlowAccount::Delegate:
+  void SetAccount(std::vector<AccountDevice> devices) override;
+  void Relayed(const std::string& file, bool ok) override;
+  void TakeRelayed(Bytes envelope,
+                   base::OnceCallback<void(Engine::Taken)> done) override;
 
   static base::FilePath Folder();
   void Start();
@@ -86,6 +98,8 @@ class FlowService {
   void OnState(base::DictValue state);
   void OnArrived(std::string from, std::string kind, std::string text);
   void OnSent(std::string to, int how);
+  void OnCard(Bytes card);
+  void OnRelay(std::string device, std::string file, Bytes envelope);
   // Runs on Flow's thread, or later if it hasn't started yet.
   void Post(base::OnceCallback<void(FlowRunner*)> task);
   void Notify(const std::string& id,
@@ -94,6 +108,7 @@ class FlowService {
 
   bool started_ = false;
   base::DictValue state_;
+  FlowAccount account_{this};
   base::ObserverList<Observer> observers_;
   base::Thread thread_;
   // Used on `thread_` only. Never deleted: the thread runs until the browser
