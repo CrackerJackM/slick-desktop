@@ -1,0 +1,29 @@
+--- a/components/unified_consent/unified_consent_service.cc
++++ b/components/unified_consent/unified_consent_service.cc
+@@ -243,7 +243,9 @@
+       SetUrlKeyedAnonymizedDataCollectionEnabled(false);
+     } else if (ShouldEnableUrlKeyedAnonymizedDataCollection(old_sync_state,
+                                                             new_sync_state)) {
+-      SetUrlKeyedAnonymizedDataCollectionEnabled(true);
++      // Slick: syncing history between someone's own computers is no consent to
++      // sending the addresses they visit to Google.
++      SetUrlKeyedAnonymizedDataCollectionEnabled(false);
+     }
+   }
+ 
+--- a/components/unified_consent/url_keyed_data_collection_consent_helper.cc
++++ b/components/unified_consent/url_keyed_data_collection_consent_helper.cc
+@@ -87,11 +87,8 @@
+ 
+ UrlKeyedDataCollectionConsentHelper::State
+ PrefBasedUrlKeyedDataCollectionConsentHelper::GetConsentState() {
+-  // There's no initializing state for pref-based helpers.
+-  return pref_service_->GetBoolean(
+-             prefs::kUrlKeyedAnonymizedDataCollectionEnabled)
+-             ? State::kEnabled
+-             : State::kDisabled;
++  // Slick: there is no such collection, whatever the pref says.
++  return State::kDisabled;
+ }
+ 
+ void PrefBasedUrlKeyedDataCollectionConsentHelper::OnPrefChanged() {

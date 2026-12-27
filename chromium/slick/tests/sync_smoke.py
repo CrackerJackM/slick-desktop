@@ -127,7 +127,10 @@ with sync_playwright() as p:
 
     @step('4_after_restart')
     def _():
-        two.stop(); one.add('while-off'); time.sleep(5); two.start()
+        two.stop()
+        for f in two.profile.rglob('Preferences'):  # sync must not switch on Google's collection of visited addresses
+            assert not json.loads(f.read_text(encoding='utf-8')).get('url_keyed_anonymized_data_collection', {}).get('enabled'), 'visited addresses may be collected'
+        one.add('while-off'); time.sleep(5); two.start()
         s = two.wait('while-off'); two.add('after-restart')
         return {'caught up, seconds': s, 'and back, seconds': one.wait('after-restart')}
 
