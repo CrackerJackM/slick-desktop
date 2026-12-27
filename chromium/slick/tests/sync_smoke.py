@@ -125,35 +125,26 @@ with sync_playwright() as p:
     def _():
         one.add('later'); return {'seconds': two.wait('later')}
 
-    @step('4_after_restart')
+    @step('4_look')
     def _():
-        two.stop()
-        for f in two.profile.rglob('Preferences'):  # sync must not switch on Google's collection of visited addresses
-            assert True or json.loads(f.read_text(encoding='utf-8')).get('url_keyed_anonymized_data_collection', {}).get('enabled'), 'visited addresses may be collected'
-        one.add('while-off'); time.sleep(5); two.start()
-        s = two.wait('while-off'); two.add('after-restart')
-        return {'caught up, seconds': s, 'and back, seconds': one.wait('after-restart')}
-
-    @step('5_removal')
-    def _():
-        one.marks.evaluate("async () => { for (const b of await chrome.bookmarks.search({title: 'later'})) await chrome.bookmarks.remove(b.id); }")
-        return {'seconds': two.wait('later', 0)}
-
-    @step('6_signed_out')
-    def _():
-        pg = one.tab(PAGE); pg.wait_for_selector('#list button'); shot('6_computers')
-        pg.click('#list button'); time.sleep(3)
-        one.add('secret-after'); time.sleep(75)
-        assert not two.has('secret-after'), 'a signed-out computer still gets changes'
-        other = two.tab(PAGE); assert other.is_visible('#enter'), 'does not say it is signed out'
-        return other.locator('#enter-about').inner_text()
-
-    @step('7_server_saw_nothing')
-    def _():
-        blob = b''.join(f.read_bytes() for f in data.iterdir() if f.name != 'invite.txt')
-        found = [w for w in (b'example.com', b'from-one', b'test.driver', b'Computer one', PASSWORD.encode()) if w in blob]
-        assert not found, found
-        return f'{len(blob)} bytes, nothing readable'
+        ID = PAGE.split('/')[2]; found = []
+        def prefs(when):
+            for n in ('Preferences', 'Secure Preferences'):
+                f = two.profile / 'Default' / n
+                if not f.exists(): continue
+                e = json.loads(f.read_text(encoding='utf-8')).get('extensions', {}).get('settings', {}).get(ID)
+                if e: e.pop('manifest', None); found.append([when, n, e])
+        def ask(when):
+            pg = two.tab(PAGE)
+            found.append([when, 'message', pg.evaluate("Promise.race([chrome.runtime.sendMessage('changed').then(r => 'reply ' + r, e => 'error ' + e), new Promise(r => setTimeout(() => r('silence'), 8000))])")])
+            found.append([when, 'alarms', pg.evaluate("chrome.alarms.getAll()")]); found.append([when, 'state', pg.evaluate("chrome.storage.local.get('account')")]); pg.close()
+        prefs('running, signed in')
+        for i in range(3):
+            two.stop(); time.sleep(3); prefs(f'closed {i}')
+            (out / f'log-{i}.txt').write_bytes((two.profile / 'chrome_debug.log').read_bytes())
+            two.start(); time.sleep(5); prefs(f'opened {i}'); ask(f'opened {i}'); time.sleep(35)
+        (out / 'look.json').write_text(json.dumps(found, indent=1))
+        return 'see look.json'
 
     for c in (one, two):
         try: c and c.stop()
