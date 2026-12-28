@@ -473,6 +473,9 @@ def layer_macos(repo):
     edit(art, 'codesign: -s -k "$MACOS_CI_KEYCHAIN_PWD" build.keychain\n',
          'codesign: -s -k "$MACOS_CI_KEYCHAIN_PWD" build.keychain\n  fi\n')
     edit(art, '  PATH="$_src_dir/out/Default:$PATH" python3', '  true || python3')
+    # The build tool compares exact file times. macOS tar drops fractions of a second by default,
+    # which made every six-hour slice start the build over.
+    edit(art, 'tar -C build -c -f - src', 'tar --format=pax -C build -c -f - src')
     changes.append('macOS packaging renamed to Slick.app')
 
 
