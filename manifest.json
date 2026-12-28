@@ -1,0 +1,27 @@
+{
+  "files" : {
+    "ads.json" : {
+      "sha256" : "4c8e254bd9c6f7bb3efca8278bca7b7930e8c5af290c8cb6323df047b864bab6",
+      "size" : 15023716
+    },
+    "bad-hosts.txt" : {
+      "sha256" : "912818c1b6561b3e17de4cabb140aa12b27a8f945937a340f9d672485d472e3b",
+      "size" : 1093207
+    },
+    "cosmetic.json" : {
+      "sha256" : "ef0a9c1b2ed07d4d8d8d2e543ad7e648968df504745a5045b38a201fb79b6f84",
+      "size" : 4106727
+    },
+    "page-rules.json" : {
+      "sha256" : "b0cbe390677bb859365412a6fbbd510ca5493aed56af3a81a2415cd7f390f880",
+      "size" : 1328706
+    },
+    "privacy.json" : {
+      "sha256" : "7cd7e4291a0d5468cadfcd6457c7cce9e29903ea43a5d767bde11d4e02d99467",
+      "size" : 12486479
+    }
+  },
+  "format" : 1,
+  "serial" : 2026122715,
+  "version" : "251ecbfd7783"
+}
