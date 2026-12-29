@@ -167,9 +167,10 @@ with sync_playwright() as p:
                 if ctypes.windll.user32.FindWindowW(None, 'Open'): break
                 time.sleep(1)
         time.sleep(4); shot('4b_picker')
-        if sys.platform == 'darwin': pyautogui.write('/'); time.sleep(2)
-        pyautogui.write(str(sent), interval=0.02); time.sleep(1); pyautogui.press('enter'); time.sleep(1)
-        if sys.platform == 'darwin': pyautogui.press('enter')
+        if sys.platform == 'darwin':  # two Slicks are open, so click the file window before typing into it
+            pyautogui.click(356, 400); time.sleep(1); pyautogui.hotkey('command', 'shift', 'g', interval=0.1); time.sleep(3)
+        pyautogui.write(str(sent), interval=0.05); time.sleep(2); shot('4b_typed'); pyautogui.press('enter'); time.sleep(3)
+        if sys.platform == 'darwin': shot('4b_chosen'); pyautogui.press('enter')
         r['5 MB file, seconds'] = until(lambda: saved.exists() and saved.stat().st_size == 5_000_000 and saved.read_bytes() == sent.read_bytes())
         until(sees(two, sent.name)); shot('4b_file')
         two.stop(); send(one, 'sent while two was closed'); until(lambda: 'Sending' not in one.flow.locator('#items').inner_text())

@@ -217,8 +217,10 @@ def _():
     import pyautogui
     home = os.path.join(profile, 'Default', 'Extensions', EXT)
     pyautogui.click(*spot['add']); time.sleep(8); shot('09_store_prompt')
-    # The prompt focuses Cancel, so move to the Add button.
-    pyautogui.press('left' if MAC else 'tab'); time.sleep(1); pyautogui.press('enter')
+    if MAC:  # Mac buttons ignore the keyboard by default; the prompt is centred over the window
+        pyautogui.click(656, 428)
+    else:  # the prompt focuses Cancel, so move to the Add button
+        pyautogui.press('tab'); time.sleep(1); pyautogui.press('enter')
     for _ in range(30):
         if os.path.isdir(home) and os.listdir(home): break
         time.sleep(1)
