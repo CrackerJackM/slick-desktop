@@ -232,7 +232,9 @@ with sync_playwright() as p:
         for c in (two, one):
             pg = c.tab(SITE); pg.click('body'); time.sleep(2)
             assert pg.input_value('#p') == SECRETS[4], f'computer {c.n} went back to an older password'
-        two.pw.bring_to_front(); time.sleep(1); shot('4c_manager')
+        two.pw.bring_to_front(); time.sleep(1); two.pw.screenshot(path=str(out / '4c_manager.png'))
+        for name in ('checkup', 'settings'):
+            pg = two.tab('chrome://password-manager/' + name); time.sleep(3); pg.screenshot(path=str(out / f'4c_{name}.png')); pg.close()
         # Nothing readable on either computer's disk.
         for c in (one, two):
             for f in c.profile.rglob('*'):
