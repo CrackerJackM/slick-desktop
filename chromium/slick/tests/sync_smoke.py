@@ -11,7 +11,7 @@ here = Path(__file__).resolve().parent
 work = Path(tempfile.mkdtemp(prefix='slick-sync-'))
 PAGE = 'chrome-extension://bmlkhidmjepedlocpbcloekncoaodioo/account.html'
 FLOW = 'chrome://quick-shift/'
-SECRETS = ['made-up-Secret-1', 'made-up-Secret-2', 'made-up-Secret-3', 'made-up-Secret-4']
+SECRETS = ['made-up-Secret-1', 'made-up-Secret-2', 'made-up-Secret-3', 'made-up-Secret-4', 'made-up-Secret-6']
 NAME, PASSWORD = 'test.driver', 'violet ladder tuna 42'
 env = {**os.environ, 'MSYS_NO_PATHCONV': '1'}
 subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=slick-test',
@@ -225,6 +225,13 @@ with sync_playwright() as p:
         r['removal, seconds'] = until(lambda: 'user-two' not in names(two))
         switch(two, False); save(one, 'user-four', 'made-up-Secret-5'); time.sleep(45)
         assert names(two) == ['user-one', 'user-three'], f'after switching off: {names(two)}'
+        # A password changed while the switch is off is the newer one when it goes on again.
+        two.pw.evaluate("async password => { const e = (await chrome.passwordsPrivate.getCredentialGroups()).flatMap(g => g.entries).find(e => e.username === 'user-one'); await chrome.passwordsPrivate.changeCredential({...e, password}); }", SECRETS[4])
+        time.sleep(2); switch(two, True)
+        r['switched on again, seconds'] = until(lambda: 'user-four' in names(two)); time.sleep(20)
+        for c in (two, one):
+            pg = c.tab(SITE); pg.click('body'); time.sleep(2)
+            assert pg.input_value('#p') == SECRETS[4], f'computer {c.n} went back to an older password'
         two.pw.bring_to_front(); time.sleep(1); shot('4c_manager')
         # Nothing readable on either computer's disk.
         for c in (one, two):

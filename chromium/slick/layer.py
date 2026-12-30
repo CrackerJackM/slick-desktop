@@ -452,6 +452,12 @@ void PrivateSyncCoordinator::TellSlickAccount() {
   }
 
 """)
+    edit(cc, "  private_sync_prefs::WriteConfiguration(\n", """  if (setup_->provider_id != kSlickAccountProviderId) {
+    // Slick: the switch for saved passwords was for the Slick account only.
+    prefs_->SetBoolean(syncer::kSlickSyncPasswords, false);
+  }
+  private_sync_prefs::WriteConfiguration(
+""")
     edit(cc, '#include "components/sync/engine/sync_vault/sync_vault_cryptographer.h"\n',
          '#include "components/sync/engine/sync_vault/sync_vault_cryptographer.h"\n#include "components/sync/service/sync_prefs.h"\n')
     edit(cc, '#include "base/functional/bind.h"\n', '#include "base/functional/bind.h"\n#include "base/functional/callback_helpers.h"\n')

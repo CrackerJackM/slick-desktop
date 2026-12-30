@@ -272,11 +272,19 @@ $('sign-out').onclick = async () => {
 };
 $('passwords').onchange = async () => {
   const passwords = $('passwords').checked;
-  await navigator.locks.request('account', async () => {
+  const choose = passwords => navigator.locks.request('account', async () => {
     const account = await saved();
     if (account?.token) await local.set({account: {...account, passwords}});
   });
-  chrome.runtime.sendMessage('changed').catch(() => {});
+  $('passwords').disabled = true;
+  say('passwords-outcome', '');
+  await choose(passwords);
+  if (!await chrome.runtime.sendMessage('changed').catch(() => false)) {
+    await choose(!passwords);
+    $('passwords').checked = !passwords;
+    say('passwords-outcome', "That didn't work. Try again.");
+  }
+  $('passwords').disabled = false;
 };
 $('to-change').onclick = () => { show('change'); $('old').focus(); };
 $('to-delete').onclick = () => { show('remove'); $('sure').focus(); };

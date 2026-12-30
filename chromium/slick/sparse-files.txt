@@ -73,3 +73,4 @@ chrome/browser/ui/browser_actions.cc
 components/sync/service/sync_user_settings_impl.cc
 components/sync/service/sync_prefs.cc
 components/sync/service/sync_prefs.h
+components/password_manager/core/browser/sync/password_sync_bridge.cc
