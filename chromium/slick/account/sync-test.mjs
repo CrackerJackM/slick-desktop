@@ -138,6 +138,18 @@ await two.look(); is('2 hears of it after signing in again', two.changed, [vault
 await two.local.set({account: {...(await two.local.get('account')).account, fresh: true}});
 two.changed.length = 0; two.states.length = 0; await two.look(); await new Promise(r => setTimeout(r, 50));
 is('told to start over, then ready', [two.changed[0], two.states[0], (await two.local.get('account')).account.fresh], ['00000000-0000-4000-8000-736c69636b00', 'READY', false]);
+is('and passwords stay off', two.changed[1], '00000000-0000-4000-8000-736c69636b03');
+
+// ---- Saved passwords: only the switch on this computer counts ----
+await two.local.set({account: {...(await two.local.get('account')).account, passwords: true}});
+two.changed.length = 0; two.message.fire('changed', {id: 'me', url: 'x://me/account.html'}, () => {}); await new Promise(r => setTimeout(r, 200));
+is('switched on', two.changed[0], '00000000-0000-4000-8000-736c69636b02');
+{
+  const honest = globalThis.fetch;
+  globalThis.fetch = async (u, o) => u.endsWith('/vault') ? new Response(JSON.stringify({vault: {uuid: '00000000-0000-4000-8000-736c69636b02', name: ''}}), {headers: {'content-type': 'application/json'}}) : honest(u, o);
+  is('the server cannot switch it on', [!!(await two.ask('ListVaults')).failure, (await two.local.get('account')).account.vault], [true, vaultUuid]);
+  globalThis.fetch = honest;
+}
 
 // ---- Trouble ----
 down = true;

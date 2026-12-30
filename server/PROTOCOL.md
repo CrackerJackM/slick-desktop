@@ -22,6 +22,8 @@ from the platform's own library.
   computer only, to notice that another account signed in).
 
 The browser's sync engine encrypts everything with its own random 256-bit vault key before the account code sees it.
+Saved passwords travel the same way, and only from and to computers where the person switched that on. Vaults the server
+names `00000000-0000-4000-8000-…` are refused, because the browser reads such names as messages from the extension.
 Its chain of commits lets a computer notice a server that rolls back or forks the data. Syncing then stops until the
 person signs out and in again.
 

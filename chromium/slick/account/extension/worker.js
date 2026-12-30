@@ -19,6 +19,10 @@ const PAGE = 'account.html';
 // Tells the browser to let go of the vault it had, because the person signed in
 // to another account. Also in account_id.h.
 const START_OVER = '00000000-0000-4000-8000-736c69636b00';
+// Whether saved passwords sync from this computer. Also in account_id.h.
+const PASSWORDS_ON = '00000000-0000-4000-8000-736c69636b02', PASSWORDS_OFF = '00000000-0000-4000-8000-736c69636b03';
+// All of these mean something to the browser, so the server may not name a vault so.
+const OURS = /^00000000-0000-4000-8000-/i;
 const STATUS = 'slick-status-';
 // Quick Shift between the account's computers. Also in account_id.h.
 const SHIFT = 'slick-shift-', SHIFT_VAULT = '00000000-0000-4000-8000-736c69636b01';
@@ -87,6 +91,7 @@ answer(api.onConfigureRequested, async () => ({configurationState: 'READY'}));
 
 answer(api.onListVaultsRequested, async (r, {token}, signal) => {
   const {vault} = await call('GET', 'vault', {token, signal});
+  if (vault && OURS.test(vault.uuid)) throw new Error('bad vault');
   await note({vault: vault?.uuid || null}, token);
   return {vaults: vault ? [{vaultUuid: vault.uuid, displayName: 'Slick'}] : []};
 });
@@ -236,6 +241,7 @@ async function hello(just) {
     await api.notifyVaultChanged({vaultUuid: START_OVER});
     await note({fresh: false}, account.token);
   }
+  if (account?.token) await api.notifyVaultChanged({vaultUuid: account.passwords === true ? PASSWORDS_ON : PASSWORDS_OFF});
   if (account) await api.notifyProviderStateChanged({state: account.token ? 'READY' : 'AUTH_REQUIRED'});
   if (account || just) tellShift();
 }

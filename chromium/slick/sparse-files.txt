@@ -67,3 +67,9 @@ components/unified_consent/url_keyed_data_collection_consent_helper.cc
 extensions/browser/extension_registrar.cc
 third_party/ublock/assets/assets.json
 third_party/ublock/js/assets.js
+components/password_manager/core/browser/password_manager.cc
+chrome/browser/policy/configuration_policy_handler_list_factory.cc
+chrome/browser/ui/browser_actions.cc
+components/sync/service/sync_user_settings_impl.cc
+components/sync/service/sync_prefs.cc
+components/sync/service/sync_prefs.h

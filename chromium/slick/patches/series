@@ -16,3 +16,4 @@ slick/slick-account.patch
 slick/slick-no-url-collection.patch
 slick/slick-worker-events.patch
 slick/slick-ad-lists.patch
+slick/slick-passwords.patch

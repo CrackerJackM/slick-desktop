@@ -29,6 +29,14 @@ inline constexpr char kSlickShiftObject[] = "slick-shift-";
 inline constexpr char kSlickShiftVault[] =
     "00000000-0000-4000-8000-736c69636b01";
 
+// Passed as a changed vault when the person switches syncing saved passwords on
+// or off on this computer. The server has no say in it: the extension refuses
+// any vault from there whose name starts like these.
+inline constexpr char kSlickPasswordsOn[] =
+    "00000000-0000-4000-8000-736c69636b02";
+inline constexpr char kSlickPasswordsOff[] =
+    "00000000-0000-4000-8000-736c69636b03";
+
 }  // namespace browser_sync
 
 #endif  // CHROME_BROWSER_SLICK_ACCOUNT_ACCOUNT_ID_H_

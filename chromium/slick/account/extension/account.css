@@ -25,3 +25,6 @@ input:focus { outline: none; border-color: var(--focus); }
 #list li + li { border-top: 1px solid var(--line); }
 #list .about { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #list .hint { display: block; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 32px; margin-top: 10px; cursor: pointer; }
+.check input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--focus); cursor: pointer; }
+.check input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

@@ -2,6 +2,7 @@
 usage: sync_smoke.py <path to the browser> <output folder>"""
 import faulthandler, json, os, subprocess, sys, tempfile, time, traceback, urllib.request
 from pathlib import Path
+import http.server, threading
 import mss, mss.tools
 from playwright.sync_api import sync_playwright
 
@@ -10,6 +11,7 @@ here = Path(__file__).resolve().parent
 work = Path(tempfile.mkdtemp(prefix='slick-sync-'))
 PAGE = 'chrome-extension://bmlkhidmjepedlocpbcloekncoaodioo/account.html'
 FLOW = 'chrome://quick-shift/'
+SECRETS = ['made-up-Secret-1', 'made-up-Secret-2', 'made-up-Secret-3', 'made-up-Secret-4']
 NAME, PASSWORD = 'test.driver', 'violet ladder tuna 42'
 env = {**os.environ, 'MSYS_NO_PATHCONV': '1'}
 subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=slick-test',
@@ -18,7 +20,18 @@ data = work / 'server'
 server = subprocess.Popen(['node', str(here / 'tls.js'), str(data), str(work / 'key.pem'), str(work / 'cert.pem')], stdout=subprocess.PIPE, text=True)
 assert server.stdout.readline().strip() == 'ready', 'no server'
 results, failed = {}, False
-faulthandler.dump_traceback_later(720, exit=True)  # says where it hung
+faulthandler.dump_traceback_later(1000, exit=True)  # says where it hung
+
+class Login(http.server.BaseHTTPRequestHandler):  # an ordinary site to sign in to
+    def do_GET(self):
+        body = b'<!doctype html><title>Login</title><h1>Hello</h1>' if 'user=' in self.path or 'done' in self.path else \
+            b'<!doctype html><title>Login</title><form action="/done" method="post"><input id="u" name="user" autocomplete="username"><input id="p" name="pass" type="password" autocomplete="current-password"><button>Sign in</button></form>'
+        self.send_response(200); self.send_header('Content-Type', 'text/html'); self.end_headers(); self.wfile.write(body)
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get('Content-Length', 0))); self.send_response(303); self.send_header('Location', '/done'); self.end_headers()
+    def log_message(self, *a): pass
+threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1', 8099), Login).serve_forever, daemon=True).start()
+SITE = 'http://localhost:8099/'
 
 def shot(name):
     with mss.mss() as s:
@@ -178,6 +191,49 @@ with sync_playwright() as p:
         assert two.flow.locator('#items').inner_text().count('example.com/shifted') == 1, 'something arrived twice'
         return r
 
+    @step('4c_passwords')
+    def _():
+        def manager(c): c.pw = c.tab('chrome://password-manager/passwords')
+        def save(c, user, secret, site='https://example.com/'):
+            c.pw.evaluate("([url, username, password]) => chrome.passwordsPrivate.addPassword({url, username, password, note: '', useAccountStore: false})", [site, user, secret])
+        def names(c): return c.pw.evaluate("async () => (await chrome.passwordsPrivate.getCredentialGroups()).flatMap(g => g.entries).map(e => e.username).sort()")
+        def until(what, seconds=100):
+            t = time.time()
+            while time.time() - t < seconds:
+                if what(): return round(time.time() - t, 1)
+                time.sleep(1)
+            raise AssertionError(f'passwords: one {names(one)}, two {names(two)}')
+        def switch(c, on):
+            pg = c.tab(PAGE); pg.wait_for_selector('#passwords'); assert pg.is_checked('#passwords') != on, 'the switch was not where it should be'
+            pg.set_checked('#passwords', on); time.sleep(2); return pg
+        manager(one); manager(two); r = {}
+        save(one, 'user-one', SECRETS[0], SITE); time.sleep(45)
+        assert names(one) == ['user-one'], names(one)
+        assert names(two) == [], 'passwords synced without being asked to'
+        switch(one, True); time.sleep(20); assert names(two) == [], 'passwords arrived at a computer that did not ask for them'
+        pg = switch(two, True); shot('4c_switch')
+        r['one to two, seconds'] = until(lambda: names(two) == ['user-one'])
+        save(two, 'user-two', SECRETS[1]); r['two to one, seconds'] = until(lambda: names(one) == ['user-one', 'user-two'])
+        # The password itself, by signing in with it.
+        pg = two.tab(SITE); pg.click('h1, body'); time.sleep(2); shot('4c_filled')
+        assert pg.input_value('#p') == SECRETS[0], 'not filled in: ' + repr((pg.input_value('#u'), pg.input_value('#p')))
+        # What Slick shows after signing in with a new one.
+        pg = one.tab(SITE + '?new'); pg.bring_to_front(); pg.fill('#u', 'user-typed'); pg.fill('#p', SECRETS[3]); pg.click('button'); time.sleep(4); shot('4c_save_bubble')
+        two.stop(); save(one, 'user-three', SECRETS[2]); time.sleep(5); two.start(); manager(two)
+        r['after opening two, seconds'] = until(lambda: 'user-three' in names(two))
+        one.pw.evaluate("async () => { for (const e of (await chrome.passwordsPrivate.getCredentialGroups()).flatMap(g => g.entries)) if (e.username === 'user-two') await chrome.passwordsPrivate.removeCredential(e.id, e.storedIn); }")
+        r['removal, seconds'] = until(lambda: 'user-two' not in names(two))
+        switch(two, False); save(one, 'user-four', 'made-up-Secret-5'); time.sleep(45)
+        assert names(two) == ['user-one', 'user-three'], f'after switching off: {names(two)}'
+        two.pw.bring_to_front(); time.sleep(1); shot('4c_manager')
+        # Nothing readable on either computer's disk.
+        for c in (one, two):
+            for f in c.profile.rglob('*'):
+                try: blob = f.read_bytes() if f.is_file() else b''
+                except OSError: continue
+                for w in SECRETS: assert w.encode() not in blob and w.encode('utf-16-le') not in blob, f'{f.relative_to(c.profile)} holds a readable password'
+        return r
+
     @step('5_removal')
     def _():
         one.marks.evaluate("async () => { for (const b of await chrome.bookmarks.search({title: 'later'})) await chrome.bookmarks.remove(b.id); }")
@@ -195,7 +251,7 @@ with sync_playwright() as p:
     @step('7_server_saw_nothing')
     def _():
         blob = b''.join(f.read_bytes() for f in data.iterdir() if f.name != 'invite.txt')
-        found = [w for w in (b'example.com', b'from-one', b'text from two', b'long one', b'test.driver', b'Computer one', PASSWORD.encode()) if w in blob]
+        found = [w for w in (b'example.com', b'from-one', b'text from two', b'long one', b'test.driver', b'Computer one', PASSWORD.encode(), b'user-one', *(s.encode() for s in SECRETS)) if w in blob]
         assert not found, found
         return f'{len(blob)} bytes, nothing readable'
 

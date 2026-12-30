@@ -86,7 +86,9 @@ async function keep(name, device, key, {token, device: id}) {
     await memory.set({key: s.b64(key)});
     // Computers' names have a key of their own, which stays when the account
     // key goes at the end of setup.
-    await local.set({account: {name, token, id, device, mark, fresh}, names: s.b64(await s.deviceKey(key))});
+    // Another account starts without passwords, whatever was chosen before.
+    const passwords = before?.mark === mark && before.passwords === true;
+    await local.set({account: {name, token, id, device, mark, fresh, passwords}, names: s.b64(await s.deviceKey(key))});
   });
   chrome.runtime.sendMessage('changed').catch(() => {});
 }
@@ -212,6 +214,7 @@ async function home() {
     return;
   }
   $('who').textContent = account.name;
+  $('passwords').checked = account.passwords === true;
   drawStatus(account);
   show('account');
   await drawDevices(account);
@@ -252,7 +255,7 @@ async function forget(everything) {
     const account = await saved();
     await memory.remove('key'); await local.remove('names');
     if (everything || !account) await local.remove('account');
-    else await local.set({account: {name: account.name, device: account.device, mark: account.mark, sync: account.sync, fresh: account.fresh, token: null}});
+    else await local.set({account: {name: account.name, device: account.device, mark: account.mark, sync: account.sync, fresh: account.fresh, passwords: account.passwords, token: null}});
   });
   chrome.runtime.sendMessage('changed').catch(() => {});
 }
@@ -266,6 +269,14 @@ $('sign-out').onclick = async () => {
   $('sign-out').disabled = false;
   await home();
   $('enter-about').textContent = 'You signed out. What was synced stays on this computer.';
+};
+$('passwords').onchange = async () => {
+  const passwords = $('passwords').checked;
+  await navigator.locks.request('account', async () => {
+    const account = await saved();
+    if (account?.token) await local.set({account: {...account, passwords}});
+  });
+  chrome.runtime.sendMessage('changed').catch(() => {});
 };
 $('to-change').onclick = () => { show('change'); $('old').focus(); };
 $('to-delete').onclick = () => { show('remove'); $('sure').focus(); };

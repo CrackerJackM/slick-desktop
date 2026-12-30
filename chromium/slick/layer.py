@@ -429,6 +429,13 @@ void PrivateSyncCoordinator::TellSlickAccount() {
         providers_->GetWeakPtr());
     return;
   }
+  // Slick: the switch for saved passwords on the account's page.
+  if (provider_id == kSlickAccountProviderId &&
+      (vault_uuid == kSlickPasswordsOn || vault_uuid == kSlickPasswordsOff)) {
+    prefs_->SetBoolean(syncer::kSlickSyncPasswords,
+                       vault_uuid == kSlickPasswordsOn);
+    return;
+  }
 
   std::optional<private_sync_prefs::Configuration> configuration =
       private_sync_prefs::ReadConfiguration(*prefs_);
@@ -437,6 +444,7 @@ void PrivateSyncCoordinator::TellSlickAccount() {
   // forgets what protects against old data being passed off as new.
   if (provider_id == kSlickAccountProviderId && vault_uuid == kSlickStartOver) {
     ResetSetup(PrivateSyncError::kNone);
+    prefs_->SetBoolean(syncer::kSlickSyncPasswords, false);
     if (configuration && configuration->provider_id == provider_id) {
       Disconnect();
     }
@@ -444,6 +452,8 @@ void PrivateSyncCoordinator::TellSlickAccount() {
   }
 
 """)
+    edit(cc, '#include "components/sync/engine/sync_vault/sync_vault_cryptographer.h"\n',
+         '#include "components/sync/engine/sync_vault/sync_vault_cryptographer.h"\n#include "components/sync/service/sync_prefs.h"\n')
     edit(cc, '#include "base/functional/bind.h"\n', '#include "base/functional/bind.h"\n#include "base/functional/callback_helpers.h"\n')
 
 

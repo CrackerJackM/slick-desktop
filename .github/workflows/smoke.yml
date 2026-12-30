@@ -13,7 +13,7 @@ permissions:
 jobs:
   smoke:
     runs-on: ${{ inputs.os == 'mac' && 'macos-latest' || 'windows-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     env: { GH_TOKEN: "${{ github.token }}", RUN_ID: "${{ inputs.run_id }}", SEE_THROUGH: "${{ inputs.see_through }}", ONLY: "${{ inputs.only }}" }
     steps:
       - uses: actions/checkout@v4
@@ -58,7 +58,7 @@ jobs:
         uses: actions/setup-node@v4
         with: { node-version: 24 }
       - name: Two computers, one account
-        timeout-minutes: 14
+        timeout-minutes: 18
         if: always() && (inputs.only == '' || inputs.only == 'sync')
         shell: bash
         run: mkdir -p shots && python3 -X utf8 chromium/slick/tests/sync_smoke.py "$EXE" shots/sync
