@@ -1,6 +1,6 @@
 """Two copies of a built Slick, one account, a throwaway account server on this machine.
 usage: sync_smoke.py <path to the browser> <output folder>"""
-import faulthandler, json, os, subprocess, sys, tempfile, time, traceback, urllib.request
+import faulthandler, json, os, shutil, sqlite3, subprocess, sys, tempfile, time, traceback, urllib.request
 from pathlib import Path
 import http.server, threading
 import mss, mss.tools
@@ -233,9 +233,15 @@ with sync_playwright() as p:
             pg = c.tab(SITE); pg.click('body'); time.sleep(2)
             assert pg.input_value('#p') == SECRETS[4], f'computer {c.n} went back to an older password'
         # The same for a note, which doesn't count as a new password.
-        note = "async note => { const e = (await chrome.passwordsPrivate.getCredentialGroups()).flatMap(g => g.entries).find(e => e.username === 'user-one'); const [d] = await chrome.passwordsPrivate.requestCredentialsDetails([e.id]); if (note) await chrome.passwordsPrivate.changeCredential({...d, note}); return d.note || ''; }"
-        switch(two, False); one.pw.evaluate(note, 'newer note'); time.sleep(3); switch(two, True)
-        until(lambda: two.pw.evaluate(note, '') == 'newer note'); assert one.pw.evaluate(note, '') == 'newer note'
+        # Showing a note asks for the computer's own password, so look for its (locked) row on disk.
+        def noted(c):
+            db = Path(out / f'notes{c.n}.db'); shutil.copyfile(next(c.profile.rglob('Login Data')), db)
+            q = sqlite3.connect(db); n = q.execute("select count(*) from password_notes n join logins l on l.id = n.parent_id where l.username_value = 'user-one' and length(n.value) > 0").fetchone()[0]
+            q.close(); db.unlink(); return n
+        assert (noted(one), noted(two)) == (0, 0); switch(two, False)
+        one.pw.evaluate("async password => { const e = (await chrome.passwordsPrivate.getCredentialGroups()).flatMap(g => g.entries).find(e => e.username === 'user-one'); await chrome.passwordsPrivate.changeCredential({...e, password, note: 'newer note'}); }", SECRETS[4])
+        until(lambda: noted(one)); time.sleep(5); switch(two, True)
+        until(lambda: noted(two)); time.sleep(10); assert noted(one), 'the older copy without a note won'
         two.pw.bring_to_front(); time.sleep(1); two.pw.screenshot(path=str(out / '4c_manager.png'))
         for name in ('checkup', 'settings'):
             pg = two.tab('chrome://password-manager/' + name); time.sleep(3); assert not pg.get_by_text('ompromised').filter(visible=True).count() and not pg.get_by_text('Google Account').filter(visible=True).count(), name; pg.screenshot(path=str(out / f'4c_{name}.png')); pg.close()
