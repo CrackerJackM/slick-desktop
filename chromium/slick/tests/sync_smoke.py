@@ -232,6 +232,10 @@ with sync_playwright() as p:
         for c in (two, one):
             pg = c.tab(SITE); pg.click('body'); time.sleep(2)
             assert pg.input_value('#p') == SECRETS[4], f'computer {c.n} went back to an older password'
+        # The same for a note, which doesn't count as a new password.
+        note = "async note => { const e = (await chrome.passwordsPrivate.getCredentialGroups()).flatMap(g => g.entries).find(e => e.username === 'user-one'); const [d] = await chrome.passwordsPrivate.requestCredentialsDetails([e.id]); if (note) await chrome.passwordsPrivate.changeCredential({...d, note}); return d.note || ''; }"
+        switch(two, False); one.pw.evaluate(note, 'newer note'); time.sleep(3); switch(two, True)
+        until(lambda: two.pw.evaluate(note, '') == 'newer note'); assert one.pw.evaluate(note, '') == 'newer note'
         two.pw.bring_to_front(); time.sleep(1); two.pw.screenshot(path=str(out / '4c_manager.png'))
         for name in ('checkup', 'settings'):
             pg = two.tab('chrome://password-manager/' + name); time.sleep(3); assert not pg.get_by_text('ompromised').filter(visible=True).count() and not pg.get_by_text('Google Account').filter(visible=True).count(), name; pg.screenshot(path=str(out / f'4c_{name}.png')); pg.close()

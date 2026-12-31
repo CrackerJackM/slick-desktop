@@ -148,6 +148,9 @@ is('switched on', two.changed[0], '00000000-0000-4000-8000-736c69636b02');
   const honest = globalThis.fetch;
   globalThis.fetch = async (u, o) => u.endsWith('/vault') ? new Response(JSON.stringify({vault: {uuid: '00000000-0000-4000-8000-736c69636b02', name: ''}}), {headers: {'content-type': 'application/json'}}) : honest(u, o);
   is('the server cannot switch it on', [!!(await two.ask('ListVaults')).failure, (await two.local.get('account')).account.vault], [true, vaultUuid]);
+  globalThis.fetch = () => new Promise(() => {});
+  const answer = await Promise.race([new Promise(ok => two.message.fire('changed', {id: 'me', url: 'x://me/account.html'}, ok)), new Promise(ok => setTimeout(ok, 2000, 'held back'))]);
+  is('a silent server cannot hold up the switch', answer, true);
   globalThis.fetch = honest;
 }
 

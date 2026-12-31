@@ -432,8 +432,12 @@ void PrivateSyncCoordinator::TellSlickAccount() {
   // Slick: the switch for saved passwords on the account's page.
   if (provider_id == kSlickAccountProviderId &&
       (vault_uuid == kSlickPasswordsOn || vault_uuid == kSlickPasswordsOff)) {
-    prefs_->SetBoolean(syncer::kSlickSyncPasswords,
-                       vault_uuid == kSlickPasswordsOn);
+    // It counts for the Slick account only, never for another place to sync to.
+    const auto current = private_sync_prefs::ReadConfiguration(*prefs_);
+    prefs_->SetBoolean(
+        syncer::kSlickSyncPasswords,
+        vault_uuid == kSlickPasswordsOn &&
+            (!current || current->provider_id == kSlickAccountProviderId));
     return;
   }
 

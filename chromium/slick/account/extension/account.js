@@ -281,6 +281,7 @@ $('passwords').onchange = async () => {
   await choose(passwords);
   if (!await chrome.runtime.sendMessage('changed').catch(() => false)) {
     await choose(!passwords);
+    chrome.runtime.sendMessage('changed').catch(() => {});  // The browser may have heard the first one.
     $('passwords').checked = !passwords;
     say('passwords-outcome', "That didn't work. Try again.");
   }

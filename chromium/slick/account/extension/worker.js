@@ -250,7 +250,8 @@ chrome.runtime.onStartup.addListener(() => { hello(); look(); });
 // The page signs in and out by itself and only says that something changed.
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(PAGE))) return;
-  if (message === 'changed') hello(true).then(() => look()).then(() => reply(true), () => reply(false));
+  // The answer doesn't wait for the server, which could hold it back.
+  if (message === 'changed') hello(true).then(() => { reply(true); look(); }, () => reply(false));
   else return;
   return true;
 });
