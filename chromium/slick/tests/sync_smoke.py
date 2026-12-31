@@ -234,7 +234,7 @@ with sync_playwright() as p:
             assert pg.input_value('#p') == SECRETS[4], f'computer {c.n} went back to an older password'
         two.pw.bring_to_front(); time.sleep(1); two.pw.screenshot(path=str(out / '4c_manager.png'))
         for name in ('checkup', 'settings'):
-            pg = two.tab('chrome://password-manager/' + name); time.sleep(3); pg.screenshot(path=str(out / f'4c_{name}.png')); pg.close()
+            pg = two.tab('chrome://password-manager/' + name); time.sleep(3); assert not pg.get_by_text('ompromised').filter(visible=True).count() and not pg.get_by_text('Google Account').filter(visible=True).count(), name; pg.screenshot(path=str(out / f'4c_{name}.png')); pg.close()
         # Nothing readable on either computer's disk.
         for c in (one, two):
             for f in c.profile.rglob('*'):

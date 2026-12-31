@@ -75,3 +75,5 @@ components/sync/service/sync_prefs.cc
 components/sync/service/sync_prefs.h
 components/password_manager/core/browser/sync/password_sync_bridge.cc
 chrome/browser/ui/views/passwords/password_bubble_view_base.cc
+chrome/browser/resources/password_manager/checkup_section.html
+chrome/browser/resources/password_manager/settings_section.html
