@@ -1,6 +1,6 @@
 # Slick accounts, version 1
 
-One account keeps a person's computers in step. The server stores it without being able to read it. This file is the
+One account keeps a person's computers in step, and lets Quick Shift reach their iPhone ("computer" below means either). The server stores it without being able to read it. This file is the
 full description; `chromium/slick/account/extension/seal.js` and `accounts.js` follow it.
 
 ## Keys
@@ -43,6 +43,9 @@ changes. It keeps no addresses and no request log.
   one, or keep showing one that was signed out. Quick Shift would still offer that one, and seal for it.
 - **A computer that was already in.** Signing it out stops it from fetching anything new. It keeps what it had. Changing
   the password signs out all others but doesn't change the account key.
+- **A signed-in device that turns hostile.** It can't pose as another: a Quick Shift id whose keys change is refused. It can
+  put another device's own card in its entry, though, and what is sent to that device then goes to it instead. It can't
+  open any of it, but the sender is told it was sent. Closing this needs the card's key to sign the server's id.
 - **A server that deletes or withholds data.** The browsers keep their own copies.
 - **Malware on a signed-in computer.**
 

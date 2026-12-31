@@ -5,6 +5,7 @@
 #include "chrome/browser/slick/flow/flow_engine.h"
 
 #include <algorithm>
+#include <set>
 #include <utility>
 
 #include "third_party/boringssl/src/include/openssl/rand.h"
@@ -458,6 +459,10 @@ void Engine::SetAccount(const std::vector<AccountDevice>& devices) {
   }
   std::vector<Peer> now;
   std::map<Bytes, std::string> routes;
+  std::set<Bytes> disputed;
+  const auto same_keys = [](const Peer& a, const Peer& b) {
+    return a.agree == b.agree && a.sign == b.sign;
+  };
   for (const AccountDevice& d : devices) {
     const std::optional<Cbor> card = Cbor::Decode(d.card);
     std::optional<Peer> peer = card ? Peer::FromCbor(*card) : std::nullopt;
@@ -465,6 +470,19 @@ void Engine::SetAccount(const std::vector<AccountDevice>& devices) {
     // the same keys the later one counts; the other is an old sign-in.
     if (!peer || peer->id == keys_.id ||
         std::ranges::find(peers_, peer->id, &Peer::id) != peers_.end()) {
+      continue;
+    }
+    // A device's id and keys are made together and never change. Another card
+    // with its id and other keys is a device posing as it: the one known first
+    // stays, and between two unknown ones neither is trusted.
+    const auto known = std::ranges::find(account_, peer->id, &Peer::id);
+    const auto other = std::ranges::find(now, peer->id, &Peer::id);
+    if (known != account_.end()) {
+      if (!same_keys(*known, *peer)) {
+        continue;
+      }
+    } else if (other != now.end() && !same_keys(*other, *peer)) {
+      disputed.insert(peer->id);
       continue;
     }
     if (!d.name.empty()) {
@@ -479,6 +497,10 @@ void Engine::SetAccount(const std::vector<AccountDevice>& devices) {
     routes[peer->id] = d.device;
     std::erase_if(now, [&](const Peer& p) { return p.id == peer->id; });
     now.push_back(*std::move(peer));
+  }
+  for (const Bytes& id : disputed) {
+    routes.erase(id);
+    std::erase_if(now, [&](const Peer& p) { return p.id == id; });
   }
 
   const auto same = [](const Peer& a, const Peer& b) {
@@ -578,7 +600,11 @@ void Engine::Relayed(const std::string& file, Relay how) {
 
 Engine::Taken Engine::TakeRelayed(const Bytes& envelope) {
   std::map<Bytes, uint64_t> none;
-  const Opened opened = Open(envelope, keys_, account_, &none);
+  // A device linked with a code may send through the account too, when it no
+  // longer has the link itself. The signature says who it is.
+  std::vector<Peer> everyone = account_;
+  everyone.insert(everyone.end(), peers_.begin(), peers_.end());
+  const Opened opened = Open(envelope, keys_, everyone, &none);
   if (opened.problem == Problem::kUnknownSender) {
     return Taken::kUnknown;
   }

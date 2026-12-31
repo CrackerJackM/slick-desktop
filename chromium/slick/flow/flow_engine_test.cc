@@ -603,6 +603,22 @@ void AccountTests() {
   a.Restart();
   CHECK_THAT(a.engine->usable() && a.engine->account().size() == 1);
 
+  // A device of the account poses as B: B's id, its own keys, a later entry.
+  Peer posing = *Peer::FromCbor(*Cbor::Decode(c.engine->Card()));
+  posing.id = to_b;
+  std::vector<AccountDevice> pair = {list[1], list[1]};
+  pair[1].device = "dc"; pair[1].card = posing.ToCbor().Encode();
+  a.engine->SetAccount(pair);
+  CHECK_THAT(a.engine->account().size() == 1 && a.engine->account()[0].sign == id(b).sign);
+  post = Post();
+  a.engine->SendText(to_b, "text", "for the real one");
+  post.Collect(a);
+  CHECK_THAT(post.boxes["db"].size() == 1 && post.boxes["dc"].empty());
+  // Neither was known before: neither is trusted.
+  Side n(&net, "N");
+  n.engine->SetAccount(pair);
+  CHECK_THAT(n.engine->account().empty());
+
   // One computer's full mailbox doesn't hold up another; what was held back
   // goes out later.
   Side f(&net, "F"), g(&net, "G"), h(&net, "H");
