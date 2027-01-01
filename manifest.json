@@ -1,27 +1,27 @@
 {
   "files" : {
     "ads.json" : {
-      "sha256" : "4c8e254bd9c6f7bb3efca8278bca7b7930e8c5af290c8cb6323df047b864bab6",
-      "size" : 15023716
+      "sha256" : "944d5ed0f41ee9f76d0bc044e09a5c4ff9cb476ced7a666cb8ce78d3309f00f3",
+      "size" : 16219161
     },
     "bad-hosts.txt" : {
-      "sha256" : "912818c1b6561b3e17de4cabb140aa12b27a8f945937a340f9d672485d472e3b",
-      "size" : 1093207
+      "sha256" : "fdc58e396c7f4350cb5adeb113b5908f16bc2e21a353939a5e75509e403c255e",
+      "size" : 1149426
     },
     "cosmetic.json" : {
-      "sha256" : "ef0a9c1b2ed07d4d8d8d2e543ad7e648968df504745a5045b38a201fb79b6f84",
-      "size" : 4106727
+      "sha256" : "5c9307c8e7a9b03a4f9e5cc07d1bbcf4e4fa72d6fd96a5ad5448f7783cb8575b",
+      "size" : 6821164
     },
     "page-rules.json" : {
-      "sha256" : "b0cbe390677bb859365412a6fbbd510ca5493aed56af3a81a2415cd7f390f880",
-      "size" : 1328706
+      "sha256" : "16ab318d3b141b4ae73e238887f87a5eef1919ba0d89e3355d54d2793ff58f5c",
+      "size" : 1610938
     },
     "privacy.json" : {
-      "sha256" : "7cd7e4291a0d5468cadfcd6457c7cce9e29903ea43a5d767bde11d4e02d99467",
-      "size" : 12486479
+      "sha256" : "8d5cef1b40d2ddd180c836f48066ef7db03d6260387001e2e39b8f48e1faf051",
+      "size" : 12526990
     }
   },
   "format" : 1,
-  "serial" : 2026122715,
-  "version" : "251ecbfd7783"
+  "serial" : 2027010108,
+  "version" : "a083896b6109"
 }
