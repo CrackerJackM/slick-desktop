@@ -648,6 +648,50 @@ void AccountTests() {
   both[0].card = e.engine->Card();
   d.engine->SetAccount(both);
   CHECK_THAT(d.engine->account().empty() && d.engine->peers().size() == 1);
+
+  // One of two linked computers forgets the link, and sends through the
+  // account instead. The other still has the link, so the sender isn't on its
+  // account list, but it takes what comes: text, and a file in pieces.
+  Side s(&net, "S"), t(&net, "T"), u(&net, "U");
+  Introduce(s, t);
+  const Bytes to_s = id(s).id, to_t = id(t).id;
+  s.engine->Remove(to_t);
+  std::vector<AccountDevice> linked(2);
+  linked[0].device = "ds"; linked[0].card = s.engine->Card();
+  linked[1].device = "dt"; linked[1].card = t.engine->Card();
+  s.engine->SetAccount(linked);
+  t.engine->SetAccount(linked);
+  CHECK_THAT(s.engine->IsAccount(to_t) && s.engine->peers().empty());
+  CHECK_THAT(!t.engine->IsAccount(to_s) && t.engine->peers().size() == 1);
+  post = Post();
+  CHECK_THAT(s.engine->SendText(to_t, "text", "link gone"));
+  CHECK_THAT(s.engine->SendFile(to_t, big, "linked.bin", "application/octet-stream", false));
+  post.Collect(s);
+  const auto sent = post.boxes["dt"];
+  CHECK_THAT(sent.size() == 6);
+  post.Deliver(t, "dt");
+  CHECK_THAT(post.unknown == 0 && post.boxes["dt"].empty());
+  CHECK_THAT(t.arrived.size() == 2 && t.arrived[0].text == "link gone" && t.arrived[0].peer == to_s && t.files["linked.bin"] == big);
+
+  // Nothing of it arrives twice, also after a restart, and new items do.
+  t.Restart();
+  post.boxes["dt"] = sent;
+  post.Deliver(t, "dt");
+  CHECK_THAT(t.arrived.size() == 2);
+  CHECK_THAT(s.engine->SendText(to_t, "text", "and again"));
+  post.Collect(s);
+  post.Deliver(t, "dt");
+  CHECK_THAT(t.arrived.size() == 3 && t.arrived[2].text == "and again");
+
+  // A computer that is neither linked nor on the account stays a stranger, and
+  // so does the first one once the link is gone here too.
+  u.engine->SetAccount({linked[1]});
+  CHECK_THAT(u.engine->SendText(to_t, "text", "stranger"));
+  CHECK_THAT(t.engine->TakeRelayed(u.relays[0].envelope) == Engine::Taken::kUnknown);
+  t.engine->Remove(to_s);
+  CHECK_THAT(s.engine->SendText(to_t, "text", "not linked"));
+  CHECK_THAT(t.engine->TakeRelayed(s.relays[0].envelope) == Engine::Taken::kUnknown);
+  CHECK_THAT(t.arrived.size() == 3);
 }
 
 void OtherTests() {
