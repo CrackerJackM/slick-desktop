@@ -9,6 +9,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/slick/flow/flow_service.h"
+#include "ui/base/l10n/l10n_util.h"
 
 namespace slick::flow {
 
@@ -40,6 +41,21 @@ FlowSendMenu::FlowSendMenu(const GURL& url, const std::string& kind)
 }
 
 FlowSendMenu::~FlowSendMenu() = default;
+
+void FlowSendMenu::AddTo(ui::SimpleMenuModel* menu,
+                         int command,
+                         int many,
+                         int one) {
+  if (ids_.size() == 1) {
+    menu->AddItem(command, l10n_util::GetStringFUTF16(one, model_.GetLabelAt(0)));
+  } else {
+    menu->AddSubMenuWithStringId(command, many, &model_);
+  }
+}
+
+void FlowSendMenu::SendToFirst() {
+  ExecuteCommand(IDC_SLICK_FLOW_DEVICE_START, 0);
+}
 
 void FlowSendMenu::ExecuteCommand(int command_id, int event_flags) {
   const size_t index =

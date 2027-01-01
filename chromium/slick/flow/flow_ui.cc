@@ -71,7 +71,14 @@ class FlowHandler : public content::WebUIMessageHandler,
   void OnJavascriptDisallowed() override { Watch(false); }
 
   // FlowService::Observer:
+  bool IsSeen() const override {
+    return web_ui()->GetWebContents()->GetVisibility() ==
+           content::Visibility::VISIBLE;
+  }
   void OnFlowChanged(const base::DictValue& state) override {
+    if (IsSeen()) {
+      service()->OnSeen();
+    }
     if (IsJavascriptAllowed()) {
       CallJavascriptFunction("flowChanged", state);
     }

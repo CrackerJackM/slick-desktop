@@ -466,8 +466,11 @@ void FlowRunner::SendState() {
 }
 
 void FlowRunner::Arrived(const Item& item) {
-  std::string text;
-  base::TruncateUTF8ToByteSize(item.text, 200, &text);
+  // A link whole, so that the notice can open it.
+  std::string text = item.text;
+  if (item.kind != "link" && item.kind != "tab") {
+    base::TruncateUTF8ToByteSize(item.text, 200, &text);
+  }
   arrived_.Run(NameOf(item.peer), item.kind, std::move(text));
 }
 

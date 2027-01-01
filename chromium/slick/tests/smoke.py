@@ -181,6 +181,17 @@ with sync_playwright() as p:
         assert not after & set(ports), 'still listening after Cancel'
         return {'title': pg.title(), 'left': left, 'listening': ports}
 
+    @step('14b_quick_shift_from_start_page')
+    def _():
+        pg = tab('chrome://newtab/', 4); row = pg.locator('#slickShift')
+        said = row.inner_text(); box = row.bounding_box(); shot('14b_start_page')
+        assert 'Quick Shift' in said, said
+        # Nothing else of the page may sit under it or over it.
+        on_top = pg.evaluate("([x, y]) => { let e = document.elementFromPoint(x, y); while (e && e.shadowRoot) { const d = e.shadowRoot.elementFromPoint(x, y); if (!d || d == e) break; e = d; } return e && (e.closest('#slickShift') ? 'row' : e.tagName + '#' + e.id); }", [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2])
+        assert on_top == 'row', 'covered by ' + on_top
+        row.click(); pg.wait_for_url('**://quick-shift/**', timeout=10000)
+        return {'said': said, 'box': box}
+
     @step('15_report')
     def _():
         if not MAC:

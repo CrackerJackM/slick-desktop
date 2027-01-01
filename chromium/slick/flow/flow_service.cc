@@ -4,6 +4,7 @@
 
 #include "chrome/browser/slick/flow/flow_service.h"
 
+#include <optional>
 #include <utility>
 
 #include "base/files/file_util.h"
@@ -25,6 +26,8 @@
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/slick/flow/flow_runner.h"
 #include "chrome/browser/slick/flow/flow_ui.h"
+#include "chrome/browser/ui/browser_navigator.h"
+#include "chrome/browser/ui/browser_navigator_params.h"
 #include "chrome/browser/ui/singleton_tabs.h"
 #include "chrome/common/chrome_paths.h"
 #include "components/os_crypt/async/browser/os_crypt_async.h"
@@ -33,6 +36,8 @@
 #include "ui/base/clipboard/clipboard_buffer.h"
 #include "ui/base/clipboard/scoped_clipboard_writer.h"
 #include "ui/base/models/image_model.h"
+#include "ui/base/mojom/window_open_disposition.mojom.h"
+#include "ui/base/page_transition_types.h"
 #include "ui/message_center/public/cpp/notification.h"
 #include "ui/message_center/public/cpp/notification_delegate.h"
 #include "ui/message_center/public/cpp/notification_types.h"
@@ -59,8 +64,24 @@ std::string DeviceName() {
 }
 
 void OpenFlowPage() {
+  FlowService::GetInstance()->OnSeen();
   if (Profile* profile = ProfileManager::GetLastUsedProfileIfLoaded()) {
     ShowSingletonTab(profile, GURL(kFlowUrl));
+  }
+}
+
+// `button` is empty for a click on the notice itself.
+void OnNoticeClicked(const GURL& link, std::optional<int> button) {
+  if (!button || !link.is_valid()) {
+    OpenFlowPage();
+    return;
+  }
+  FlowService::GetInstance()->OnSeen();
+  if (Profile* profile = ProfileManager::GetLastUsedProfileIfLoaded()) {
+    NavigateParams params(profile, link, ui::PAGE_TRANSITION_LINK);
+    params.disposition =
+        ui::mojom::WindowOpenDisposition::kNewForegroundTab;
+    Navigate(&params);
   }
 }
 
@@ -164,6 +185,23 @@ void FlowService::RemoveObserver(Observer* observer) {
   if (observers_.empty()) {
     Post(base::BindOnce([](FlowRunner* r) { r->SetWatched(false); }));
   }
+}
+
+bool FlowService::IsSeen() const {
+  for (const Observer& o : observers_) {
+    if (o.IsSeen()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::string FlowService::DeviceNames() const {
+  std::vector<std::string> names;
+  for (const Device& d : devices()) {
+    names.push_back(d.name);
+  }
+  return base::JoinString(names, ", ");
 }
 
 void FlowService::OnState(base::DictValue state) {
@@ -326,19 +364,29 @@ void FlowService::TakeRelayed(Bytes envelope,
 void FlowService::OnArrived(std::string from,
                             std::string kind,
                             std::string text) {
-  // With the Flow page open the item is already in front of them.
-  if (!observers_.empty()) {
+  // With the Flow page in front of them the item is there already.
+  if (IsSeen()) {
     return;
   }
+  has_news_ = true;
   const char* what = kind == "image"  ? "A picture from "
                      : kind == "file" ? "A file from "
                      : kind == "text" ? "Text from "
                                       : "A link from ";
-  Notify("slick-flow-arrived", what + from, text);
+  GURL link;
+  if (kind == "link" || kind == "tab") {
+    link = GURL(text);
+    if (!link.SchemeIsHTTPOrHTTPS()) {
+      link = GURL();
+    }
+  }
+  std::string shown;
+  base::TruncateUTF8ToByteSize(text, 200, &shown);
+  Notify("slick-flow-arrived", what + from, shown, /*has_button=*/true, link);
 }
 
 void FlowService::OnSent(std::string to, int how) {
-  if (!observers_.empty() && how >= 0) {
+  if (IsSeen() && how >= 0) {
     return;
   }
   if (how < 0) {
@@ -359,19 +407,25 @@ void FlowService::OnSent(std::string to, int how) {
 
 void FlowService::Notify(const std::string& id,
                          const std::string& title,
-                         const std::string& message) {
+                         const std::string& message,
+                         bool has_button,
+                         const GURL& link) {
   Profile* profile = ProfileManager::GetLastUsedProfileIfLoaded();
   if (!profile) {
     return;
+  }
+  message_center::RichNotificationData data;
+  if (has_button) {
+    data.buttons.emplace_back(link.is_valid() ? u"Open" : u"Show");
   }
   message_center::Notification notification(
       message_center::NOTIFICATION_TYPE_SIMPLE, id, base::UTF8ToUTF16(title),
       base::UTF8ToUTF16(message), ui::ImageModel(), u"Quick Shift", GURL(),
       message_center::NotifierId(message_center::NotifierType::SYSTEM_COMPONENT,
                                  "slick.flow"),
-      message_center::RichNotificationData(),
+      data,
       base::MakeRefCounted<message_center::HandleNotificationClickDelegate>(
-          base::BindRepeating(&OpenFlowPage)));
+          base::BindRepeating(&OnNoticeClicked, link)));
   NotificationDisplayServiceFactory::GetForProfile(profile)->Display(
       NotificationHandler::Type::TRANSIENT, notification, nullptr);
 }

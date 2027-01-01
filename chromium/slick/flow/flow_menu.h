@@ -27,6 +27,11 @@ class FlowSendMenu : public ui::SimpleMenuModel::Delegate {
   ~FlowSendMenu() override;
 
   ui::SimpleMenuModel* model() { return &model_; }
+  // Puts this in `menu`: as one item named after the device when there is just
+  // one, and as a list of them when there are more. Whoever runs `menu` then
+  // calls SendToFirst() when `command` itself is chosen.
+  void AddTo(ui::SimpleMenuModel* menu, int command, int many, int one);
+  void SendToFirst();
 
   // ui::SimpleMenuModel::Delegate:
   void ExecuteCommand(int command_id, int event_flags) override;

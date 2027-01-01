@@ -37,6 +37,7 @@ chrome/browser/ui/browser_command_controller.cc
 chrome/browser/ui/accelerator_table.cc
 chrome/browser/global_keyboard_shortcuts_mac.mm
 chrome/browser/ui/toolbar/app_menu_model.cc
+chrome/browser/ui/toolbar/app_menu_model.h
 chrome/browser/browser_resources.grd
 chrome/app/generated_resources.grd
 chrome/browser/resources/new_tab_page/app.css
