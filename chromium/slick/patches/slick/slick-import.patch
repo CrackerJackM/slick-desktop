@@ -99,7 +99,7 @@
 +      <cr-radio-group id="browserSelect" aria-label="$i18n{importFromLabel}"
 +          selected="${this.selected_.index}"
 +          ?disabled="${this.hasImportStatus_(ImportDataStatus.IN_PROGRESS)}"
-+          @selected-changed="${this.onBrowserProfileSelectionChange_}">
++          @selected-changed="${this.onBrowserProfileSelectedChanged_}">
          ${this.browserProfiles_.map(item => html`
 -          <option value="${item.index}">
 -            ${this.getProfileDisplayName_(item.name, item.profileName)}
@@ -168,7 +168,7 @@
  
 -  protected onBrowserProfileSelectionChange_() {
 -    this.selected_ = this.browserProfiles_[this.$.browserSelect.selectedIndex];
-+  protected onBrowserProfileSelectionChange_(e: CustomEvent<{value: string}>) {
++  protected onBrowserProfileSelectedChanged_(e: CustomEvent<{value: string}>) {
 +    this.selected_ =
 +        this.browserProfiles_.find(b => `${b.index}` === e.detail.value) ||
 +        this.selected_;

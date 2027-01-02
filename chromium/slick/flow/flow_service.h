@@ -39,7 +39,7 @@ class FlowService : public FlowAccount::Delegate {
    public:
     virtual void OnFlowChanged(const base::DictValue& state) = 0;
     // Whether the person has it in front of them.
-    virtual bool IsSeen() const = 0;
+    virtual bool IsSeen() = 0;
   };
   struct Device {
     std::string id;
@@ -109,7 +109,7 @@ class FlowService : public FlowAccount::Delegate {
   void OnRelay(std::string device, std::string file, Bytes envelope);
   // Runs on Flow's thread, or later if it hasn't started yet.
   void Post(base::OnceCallback<void(FlowRunner*)> task);
-  bool IsSeen() const;
+  bool IsSeen();
   // With a `link`, a button opens it. Otherwise one shows the Flow page, if
   // `has_button`.
   void Notify(const std::string& id,

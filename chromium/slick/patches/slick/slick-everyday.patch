@@ -172,8 +172,8 @@
 +      url = net::AppendQueryParameter(url, "sl", "auto");
 +      url = net::AppendQueryParameter(url, "tl", language);
 +      url = net::AppendQueryParameter(url, "u", params_.page_url.spec());
-+      OpenURL(url, GURL(), url::Origin(), WindowOpenDisposition::CURRENT_TAB,
-+              ui::PAGE_TRANSITION_LINK);
++      OpenURL(url, GURL(), url::Origin(),
++              ui::mojom::WindowOpenDisposition::kCurrentTab, ui::PAGE_TRANSITION_LINK);
 +      break;
 +    }
 +
@@ -500,9 +500,9 @@
 -  auto it = interceptors_.find(source_profile_map_it->second);
 +  // Slick: everything else goes by the browser's own limit, if one is set. See
 +  // chrome/browser/slick/network/network_limiter.cc.
-+  static const base::NoDestructor<base::UnguessableToken> slick_limit(
-+      *base::UnguessableToken::Deserialize(0x534c49434bull, 0x4c494d4954ull));
-+  auto it = interceptors_.find(*slick_limit);
++  static const base::UnguessableToken slick_limit =
++      *base::UnguessableToken::Deserialize(0x534c49434bull, 0x4c494d4954ull);
++  auto it = interceptors_.find(slick_limit);
    return it != interceptors_.end() ? it->second.FindInterceptor(url) : nullptr;
  }
  

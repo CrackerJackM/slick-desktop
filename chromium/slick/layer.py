@@ -92,10 +92,16 @@ timeout -k 7m''')
         edit(repo / 'build.py', '    gn.autoninja(gn.RELEASE_TARGETS, args.thread_count, timeout)\n', '''    # A Windows command line is short, so a few at a time.
     import slick_first_targets
     first = slick_first_targets.targets(SOURCE_TREE.parent.parent / 'helium-chromium', SOURCE_TREE)
+    failed = None
     for i in range(0, len(first), 30):
-        gn.autoninja(['-k', '0', *first[i:i + 30]], args.thread_count, timeout)
+        try:
+            gn.autoninja(['-k', '0', *first[i:i + 30]], args.thread_count, timeout)
+        except Exception as e:  # show the mistakes in the other files too
+            failed = e
         if args.ci:
             timeout = int(_CI_STAGE_SECONDS - (int(time.time()) - args.ci))
+    if failed:
+        raise failed
 
     gn.autoninja(gn.RELEASE_TARGETS, args.thread_count, timeout)
 ''')

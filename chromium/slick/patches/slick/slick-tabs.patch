@@ -96,16 +96,17 @@
  import {routes} from '../route.js';
  import {Router} from '../router.js';
  import {SettingsViewMixinLit} from '../settings_page/settings_view_mixin_lit.js';
-@@ -183,6 +184,8 @@ export class SettingsAppearancePageElement extends
+@@ -183,6 +184,9 @@ export class SettingsAppearancePageElement extends
        tabStripUnificationEnabled_: {type: Boolean},
        sidePanelAlignmentOptions_: {type: Array},
        slickNtpBackgroundOptions_: {type: Array},
 +      slickTabSizeOptions_: {type: Array},
 +      slickTabSizePref_: {type: Object},
++      slickTabSizeAtStartup_: {type: Number},
        configurableSidePanels_: {type: Array},
      };
    }
-@@ -278,6 +281,18 @@ export class SettingsAppearancePageElement extends
+@@ -278,6 +282,18 @@ export class SettingsAppearancePageElement extends
      {value: 2, name: loadTimeData.getString('bookmarksBarAlwaysHide')},
    ];
  
@@ -118,13 +119,13 @@
 +  ];
 +  protected accessor slickTabSizePref_:
 +      chrome.settingsPrivate.PrefObject<number>|undefined = undefined;
-+  protected slickTabSizeAtStartup_: number =
++  protected accessor slickTabSizeAtStartup_: number =
 +      loadTimeData.getInteger('slickTabSizeAtStartup');
 +
    // Slick: values match the slick.ntp_background pref.
    protected accessor slickNtpBackgroundOptions_: DropdownMenuOptionList = [
      {value: 0, name: loadTimeData.getString('slickNtpBackgroundNone')},
-@@ -361,6 +376,7 @@ export class SettingsAppearancePageElement extends
+@@ -361,6 +377,7 @@ export class SettingsAppearancePageElement extends
        'homepage_is_newtabpage': 'homepageIsNewTabPagePref_',
        'side_panel.alignment_overrides': 'sidePanelAlignmentOverridesPref_',
        'side_panel.is_right_aligned': 'sidePanelIsRightAlignedPref_',
@@ -132,7 +133,7 @@
        'toolbar.pinned_actions': 'pinnedActionsPref_',
        'webkit.webprefs.default_font_size': 'defaultFontSizePref_',
      });
-@@ -720,6 +736,11 @@ export class SettingsAppearancePageElement extends
+@@ -720,6 +737,11 @@ export class SettingsAppearancePageElement extends
    }
  
  
