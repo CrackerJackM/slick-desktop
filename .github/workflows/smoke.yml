@@ -7,6 +7,9 @@ on:
       see_through: { description: Preview the background fix on an older build, default: '' }
       only: { description: 'Run only steps whose name matches this, or sync for the two-computer test', default: '' }
       os: { description: windows or mac, default: windows }
+      update_to: { description: 'Test updating instead: the run that made the newer build', default: '' }
+      update_version: { description: The newer build's version, default: '' }
+      update_signature: { description: 'Its signature, from devutils/sign_update.mjs', default: '' }
 permissions:
   contents: read
   actions: read
@@ -51,17 +54,25 @@ jobs:
         shell: pwsh
         run: try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "could not change the screen size" }; exit 0
       - name: Click through it
-        if: inputs.only != 'sync'
+        if: inputs.only != 'sync' && inputs.update_to == ''
         shell: bash
         run: python3 -X utf8 chromium/slick/tests/smoke.py "$EXE" shots
-      - if: always() && (inputs.only == '' || inputs.only == 'sync')
+      - if: always() && inputs.update_to == '' && (inputs.only == '' || inputs.only == 'sync')
         uses: actions/setup-node@v4
         with: { node-version: 24 }
       - name: Two computers, one account
         timeout-minutes: 18
-        if: always() && (inputs.only == '' || inputs.only == 'sync')
+        if: always() && inputs.update_to == '' && (inputs.only == '' || inputs.only == 'sync')
         shell: bash
         run: mkdir -p shots && python3 -X utf8 chromium/slick/tests/sync_smoke.py "$EXE" shots/sync
+      - name: Update it to a newer build
+        if: inputs.update_to != ''
+        shell: bash
+        env: { TO: "${{ inputs.update_to }}", VERSION: "${{ inputs.update_version }}", SIGNATURE: "${{ inputs.update_signature }}", WANTED: "${{ inputs.os == 'mac' && '*.dmg' || 'slick-windows-x64' }}" }
+        run: |
+          gh run download "$TO" -R "$GITHUB_REPOSITORY" -p "$WANTED" -D newer
+          new=$(find newer -type f \( -name '*.dmg' -o -name '*x64-mini-installer.exe' \) | head -1)
+          python3 -X utf8 chromium/slick/tests/update_smoke.py "$EXE" "$new" "$SIGNATURE" "$VERSION" shots
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "smoke-${{ inputs.os }}", path: shots/ }

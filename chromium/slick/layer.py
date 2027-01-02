@@ -54,6 +54,62 @@ PINNED = (SLICK / 'HELIUM_REVISION').read_text().split()[0]
 
 changes = []
 
+# Where Slick looks for updates. The feed names the newest version and carries its signature, made with a
+# key that never leaves the release Mac (devutils/sign_update.mjs). UPDATE_KEY.pub is its public half.
+UPDATE_FEED = 'https://github.com/CrackerJackM/slick-desktop/releases/latest/download/'
+UPDATE_KEY = (SLICK / 'UPDATE_KEY.pub').read_text().strip()
+# The last part of Slick's version. Raise it for every build that is handed out.
+BUILD_NUMBER = (SLICK / 'BUILD_NUMBER').read_text().strip()
+
+
+def layer_updates(repo, flags, name):
+    flags = repo / flags
+    flags.write_text(flags.read_text().rstrip('\n') + f"""
+enable_{name}=true
+{name}_ed_key="{UPDATE_KEY}"
+{name}_check_interval=14400
+""" + ('winsparkle_authenticode_org="Slick has no certificate"\n' if name == 'winsparkle' else ''))
+    (repo / 'revision.txt').write_text(BUILD_NUMBER + '\n')
+    changes.append(f'version ends in {BUILD_NUMBER}, updates signed with Slick\'s key')
+
+
+def compile_ours_first(repo, name):
+    """Slick's own changes are compiled before the other 50,000 files. See devutils/first_targets.py."""
+    shutil.copy(SLICK / 'devutils' / 'first_targets.py', repo / 'slick_first_targets.py')
+    if name == 'macos':
+        edit(repo / 'devutils' / 'shared.sh', '-C "$_out_dir" chrome chromedriver)',
+             '-C "$_out_dir" ${SLICK_TARGETS-chrome chromedriver})')
+        edit(repo / '.github' / 'scripts' / 'github_build.sh', '_error_code=0\ntimeout -k 7m', '''_error_code=0
+# Bring the build plan up to date first: a tree from an earlier build has an older one.
+SLICK_TARGETS=build.ninja "$_root_dir/devutils/shared.sh" build
+_first="$(python3 "$_root_dir/slick_first_targets.py" "$_root_dir/helium-chromium" "$_src_dir" | tr '\\n' ' ')"
+SLICK_TARGETS="$_first" timeout -k 7m -s SIGTERM "${_remaining_time}s" \\
+    "$_root_dir/devutils/shared.sh" build -k 0 || _error_code=$?
+[ "$_error_code" -eq 124 ] && exit 0
+[ "$_error_code" -ne 0 ] && exit "$_error_code"
+_remaining_time=$(( 360*60 - 60*60 - $(date +%s) + epoch_job_start ))
+
+timeout -k 7m''')
+    else:
+        edit(repo / 'build.py', '    gn.autoninja(gn.RELEASE_TARGETS, args.thread_count, timeout)\n', '''    # A Windows command line is short, so a few at a time.
+    # First the plan itself: a tree from an earlier build has an older one.
+    import slick_first_targets
+    gn.autoninja(['build.ninja'], args.thread_count, timeout)
+    first = slick_first_targets.targets(SOURCE_TREE.parent.parent / 'helium-chromium', SOURCE_TREE)
+    failed = None
+    for i in range(0, len(first), 30):
+        try:
+            gn.autoninja(['-k', '0', *first[i:i + 30]], args.thread_count, timeout)
+        except Exception as e:  # show the mistakes in the other files too
+            failed = e
+        if args.ci:
+            timeout = int(_CI_STAGE_SECONDS - (int(time.time()) - args.ci))
+    if failed:
+        raise failed
+
+    gn.autoninja(gn.RELEASE_TARGETS, args.thread_count, timeout)
+''')
+
 
 def edit(path, old, new, count=1):
     """Replace exact text in a file; fail if it is not there exactly `count` times."""
@@ -117,10 +173,10 @@ def layer_helium(helium):
     if dest.exists():
         sys.exit('layer: this checkout already has the Slick layer. Start from a clean checkout.')
     shutil.copytree(SLICK / 'patches' / 'slick', dest)
-    for name in ('flow', 'report', 'account'):
+    for name in ('flow', 'report', 'account', 'update', 'network'):
         (dest / f'slick-{name}-sources.patch').write_text(new_sources(name))
     series = helium / 'patches' / 'series'
-    series.write_text(series.read_text().rstrip('\n') + '\n' + (SLICK / 'patches' / 'series').read_text().rstrip('\n') + '\nslick/slick-flow-sources.patch\nslick/slick-report-sources.patch\nslick/slick-account-sources.patch\n')
+    series.write_text(series.read_text().rstrip('\n') + '\n' + (SLICK / 'patches' / 'series').read_text().rstrip('\n') + '\nslick/slick-flow-sources.patch\nslick/slick-report-sources.patch\nslick/slick-account-sources.patch\nslick/slick-update-sources.patch\nslick/slick-network-sources.patch\n')
 
     # 2. renaming step: Chrome/Chromium/Helium -> Slick, chrome:// -> slick://
     utils = helium / 'utils' / 'name_substitution_utils.py'
@@ -298,6 +354,125 @@ void DetectChromeProfiles(
     # The build lists that folder again only when this script changes, so name the list's contents in it.
     lister = helium / 'chromium' / 'third_party' / 'ublock' / 'generate_file_list.py'
     lister.write_text(lister.read_text() + '\n# Slick filters ' + hashlib.sha256((SLICK / 'filters' / 'slick.txt').read_bytes()).hexdigest() + '\n')
+
+    # 3e. Updates. Helium's updaters, pointed at Slick's own feed and key, and no longer tied to Helium's
+    # hosted services. A downloaded, checked update shows the "Install update" button.
+    services = helium / 'chromium' / 'components' / 'helium_services' / 'helium_services_helpers.cc'
+    edit(services, 'kUpdateBaseUrl = "https://updates.helium.computer/";', f'kUpdateBaseUrl =\n    "{UPDATE_FEED}";')
+    edit(services, '"mac/appcast-" CPU_ARCH_STR ".xml"', '"update-mac-" CPU_ARCH_STR ".xml"')
+    edit(services, '"win/appcast.xml"', '"update-windows-" CPU_ARCH_STR ".xml"')
+    edit(services, """  return ShouldAccessServices(prefs) &&
+         prefs.GetBoolean(prefs::kHeliumUpdateFetchingEnabled);
+""", """  // Slick: its updates come from its own address, not from Helium's services.
+  return prefs.GetBoolean(prefs::kHeliumUpdateFetchingEnabled);
+""")
+    edit(services, """  if (command_line->HasSwitch(helium::kUpdateServerUrlCommandLine)) {
+    baseUrl =
+        command_line->GetSwitchValueASCII(helium::kUpdateServerUrlCommandLine);
+  }
+""", """  // Slick: only a secure address, or this computer itself for testing.
+  if (auto custom = GetValidUserOverridenURL(command_line->GetSwitchValueASCII(
+          helium::kUpdateServerUrlCommandLine))) {
+    baseUrl = custom->spec();
+  }
+""")
+    # The parts Chromium fetches by itself: the one that plays protected video (Netflix, Spotify) and lists
+    # of bad certificates. Helium's server is only for those who turned Helium's services on, so without
+    # this such video never played. Each part carries its maker's signature.
+    edit(services, """    return ShouldAccessServices(prefs) &&
+            HasAcceptedSchema(prefs, 1) &&
+            prefs.GetBoolean(prefs::kHeliumUpdateFetchingEnabled);
+""", """    // Slick: straight from Google, see GetComponentUpdateURL.
+    return prefs.GetBoolean(prefs::kHeliumUpdateFetchingEnabled);
+""")
+    edit(services, """    return GURL(kComponentServerUrl);
+}
+""", """    if (!ShouldAccessServices(*prefs)) {
+        return GURL("https://update.googleapis.com/service/update2/json");
+    }
+
+    return GURL(kComponentServerUrl);
+}
+""")
+    # Saved addresses and form entries stay on this computer: a Slick account does not say it syncs them.
+    edit(helium / 'patches' / 'helium' / 'core' / 'sync' / 'datatype-policy.patch',
+         '+      AUTOFILL, AUTOFILL_PROFILE,\n', '+      // Slick: saved addresses stay on this computer.\n')
+    include = '#include "chrome/browser/slick/update/update_state.h"\n'
+    mac = helium / 'chromium' / 'chrome' / 'browser' / 'mac' / 'sparkle_glue.mm'
+    edit(mac, '#include "chrome/browser/ui/global_error/global_error.h"\n', include + '#include "chrome/browser/ui/global_error/global_error.h"\n')
+    edit(mac, """  SetStatus(VersionUpdater::NEARLY_UPDATED);
+}
+""", """  SetStatus(VersionUpdater::NEARLY_UPDATED);
+  slick::update::SetReadyToReopen();
+  if (std::exchange(reopen_when_ready_, false)) {
+    slick::update::Install();
+  }
+}
+""")
+    edit(mac, """  pending_version_ = nil;
+  install_handler_ = nil;
+  SetStatus(VersionUpdater::FAILED, 0,
+""", """  pending_version_ = nil;
+  install_handler_ = nil;
+  reopen_when_ready_ = false;
+  slick::update::SetNotReady();
+  SetStatus(VersionUpdater::FAILED, 0,
+""")
+    edit(mac, """  approval_reply_ = reply;
+  SetApprovalErrorShown(true);
+""", """  approval_reply_ = reply;
+  // Slick: the button asks for the approval; macOS may want a password.
+  slick::update::SetReady(
+      base::BindRepeating([] { SparkleUpdater::Get().ApproveUpdate(); }));
+""")
+    edit(mac, """  approval_reply_ = nil;
+  SetApprovalErrorShown(false);
+  SetStatus(VersionUpdater::UPDATING);
+""", """  approval_reply_ = nil;
+  reopen_when_ready_ = true;
+  slick::update::SetNotReady();
+  SetStatus(VersionUpdater::UPDATING);
+""")
+    edit(mac, """  approval_reply_ = nil;
+  SetApprovalErrorShown(false);
+}
+""", """  // Slick: take the button away only if it was asking for approval.
+  if (approval_reply_) {
+    approval_reply_ = nil;
+    slick::update::SetNotReady();
+  }
+}
+""")
+    edit(mac, """    // Profiles loaded later need the approval item too.
+    if (approval_reply_) {
+      SetApprovalErrorShown(true);
+    }
+""", '')
+    edit(mac, '    // The password prompt was canceled, so offer the update again.\n',
+         '    // The password prompt was canceled, so offer the update again.\n'
+         '    SparkleUpdater::Get().ForgetReopen();\n')
+    edit(mac, '  void ApproveUpdate()', '  void ForgetReopen() { reopen_when_ready_ = false; }\n  void ApproveUpdate()')
+    edit(mac, '  void (^install_handler_)(void);\n', '  void (^install_handler_)(void);\n  bool reopen_when_ready_ = false;\n')
+    win = helium / 'chromium' / 'chrome' / 'browser' / 'win' / 'winsparkle_glue.cc'
+    edit(win, '#include "chrome/browser/ui/webui/help/version_updater.h"\n', include + '#include "chrome/browser/ui/webui/help/version_updater.h"\n')
+    edit(win, """    DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+    callbacks_.Notify(status, progress, message);
+""", """    DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+    if (status == VersionUpdater::NEARLY_UPDATED) {
+      slick::update::SetReadyToReopen();
+    }
+    callbacks_.Notify(status, progress, message);
+""")
+    edit(win, 'win_sparkle_set_app_details(L"Helium", L"Helium", version.c_str());',
+         'win_sparkle_set_app_details(L"Redline", L"Slick", version.c_str());')
+    # Helium's helper for installs shared by all users needs a bought signing certificate. Slick has none.
+    edit(win, """bool IsSupportedInstallation() {
+""", """bool IsSupportedInstallation() {
+  if (install_static::IsSystemInstall()) {
+    return false;
+  }
+""")
+    changes.append('updates come from Slick')
 
     # 4. extensions straight from the Chrome Web Store when Helium's proxy is not in use
     helpers = helium / 'chromium' / 'components' / 'helium_services' / 'helium_services_helpers.cc'
@@ -591,6 +766,11 @@ def layer_windows(repo, helium):
     edit(inst, "f'helium_{version}_{target_cpu}-", "f'slick_{version}_{target_cpu}-", count=3)
     dev = repo / 'dev.py'
     edit(dev, "'net.imput.helium.dev'", "'dev.redline.slick.dev'")
+    # Fixes to WinSparkle itself: a server could choose where a download landed.
+    for patch in sorted((SLICK / 'patches' / 'windows').glob('*.patch')):
+        shutil.copy(patch, repo / 'patches' / patch.name)
+        series = repo / 'patches' / 'series'
+        series.write_text(series.read_text().rstrip('\n') + f'\n{patch.name}\n')
     changes.append('Windows install identity and installer renamed to Slick')
 
 
@@ -605,8 +785,12 @@ def main():
     layer_helium(helium)
     if (a.platform_repo / 'sign_and_package_app.sh').exists():
         layer_macos(a.platform_repo)
+        layer_updates(a.platform_repo, 'flags.macos.gn', 'sparkle')
+        compile_ours_first(a.platform_repo, 'macos')
     elif (a.platform_repo / 'installer' / 'helium.nsi').exists():
         layer_windows(a.platform_repo, helium)
+        layer_updates(a.platform_repo, 'flags.windows.gn', 'winsparkle')
+        compile_ours_first(a.platform_repo, 'windows')
     else:
         sys.exit(f'layer: {a.platform_repo} is neither helium-macos nor helium-windows')
     print(f'layer: Slick layer applied ({len(changes)} edits)')

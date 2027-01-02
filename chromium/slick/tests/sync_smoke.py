@@ -189,12 +189,18 @@ with sync_playwright() as p:
         two.stop(); send(one, 'sent while two was closed'); until(lambda: 'Sending' not in one.flow.locator('#items').inner_text())
         two.start(); open_page(two); r['after opening two, seconds'] = until(sees(two, 'sent while two was closed'))
         assert two.flow.locator('#items').inner_text().count('example.com/shifted') == 1, 'something arrived twice'
+        # Right-click, Send page: with one other device the item itself sends.
+        page = one.tab('https://example.com/?right-click'); page.bring_to_front(); box = page.evaluate('[screenX, screenY, outerHeight - innerHeight]')
+        pyautogui.rightClick(box[0] + 40, box[1] + box[2] + 300); time.sleep(2); shot('4b_right_click')
+        if sys.platform == 'darwin': pyautogui.write('send page', interval=0.05)
+        else: pyautogui.press('down', presses=4, interval=0.2)  # Back is grey, so: Reload, Save as, Print, Send page
+        time.sleep(1); shot('4b_right_click_chosen'); pyautogui.press('enter'); r['right-click send, seconds'] = until(sees(two, 'right-click'))
         # The start page names the other computer. Something that comes while Quick Shift is out of sight is marked there until it is opened.
-        def row(c): c.start = c.tab('chrome://newtab/'); time.sleep(3); return c.start.locator('#slickShift').inner_text()
+        def row(c): c.home = c.tab('chrome://newtab/'); time.sleep(3); return c.home.locator('#slickShift').inner_text()
         r['start page'] = row(two); assert 'Computer one' in r['start page'], r['start page']
-        two.start.bring_to_front(); send(one, 'https://example.com/out-of-sight'); until(sees(two, 'out-of-sight')); r['with news'] = row(two)
+        two.home.bring_to_front(); send(one, 'https://example.com/out-of-sight'); until(sees(two, 'out-of-sight')); r['with news'] = row(two)
         assert 'Something new' in r['with news'], r['with news']
-        two.start.locator('#slickShift').click(); two.start.wait_for_url('**://quick-shift/**'); until(lambda: 'out-of-sight' in two.start.locator('#items').inner_text())
+        two.home.locator('#slickShift').click(); two.home.wait_for_url('**://quick-shift/**'); until(lambda: 'out-of-sight' in two.home.locator('#items').inner_text())
         r['after opening'] = row(two); assert 'Something new' not in r['after opening'], r['after opening']
         return r
 

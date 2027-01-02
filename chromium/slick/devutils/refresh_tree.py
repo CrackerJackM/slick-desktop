@@ -10,8 +10,8 @@ FRESH is a newly prepared source tree that was never compiled. COMPILED is the t
 earlier build. Files that differ are copied over with today's date; the rest keep theirs, which
 is how the build tool knows it can keep their results. Files that only exist in COMPILED stay.
 
-Compiler flags are not updated, because nearly everything depends on them. If they changed, this
-stops and a full build is needed.
+Compiler flags are not updated, because nearly everything depends on them, except the updater's own
+settings. If others changed, this stops and a full build is needed.
 """
 import os
 import re
@@ -48,9 +48,16 @@ def main():
     args = old / 'out' / 'Default' / 'args.gn'
     if not args.is_file():
         sys.exit(f'refresh: {old} was never configured')
-    missing = set().union(*(flags(Path(f).read_text(encoding='utf-8')) for f in sys.argv[3:])) \
-        - flags(args.read_text(encoding='utf-8'))
-    if missing:
+    wanted = set().union(*(flags(Path(f).read_text(encoding='utf-8')) for f in sys.argv[3:]))
+    missing = wanted - flags(args.read_text(encoding='utf-8'))
+    # The updater's settings reach only a few files, so they can change without a full build.
+    updater = re.compile(r'(enable_)?(win)?sparkle(_\w+)?=')
+    if missing and all(updater.match(m) for m in missing):
+        kept = [line for line in args.read_text(encoding='utf-8').splitlines() if not updater.match(line.replace(' ', ''))]
+        new = [line for f in sys.argv[3:] for line in Path(f).read_text(encoding='utf-8').splitlines() if updater.match(line)]
+        args.write_text('\n'.join(kept + new) + '\n', encoding='utf-8')
+        print('refresh: updater settings added: ' + ', '.join(new))
+    elif missing:
         sys.exit('refresh: the compiler flags changed, so run a full build. New: ' + ', '.join(sorted(missing)))
 
     left = []

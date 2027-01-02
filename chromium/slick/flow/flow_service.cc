@@ -187,8 +187,8 @@ void FlowService::RemoveObserver(Observer* observer) {
   }
 }
 
-bool FlowService::IsSeen() const {
-  for (const Observer& o : observers_) {
+bool FlowService::IsSeen() {
+  for (Observer& o : observers_) {
     if (o.IsSeen()) {
       return true;
     }
