@@ -1,0 +1,144 @@
+--- a/chrome/app/chromium_strings.grd
++++ b/chrome/app/chromium_strings.grd
+@@ -1965,7 +1965,7 @@ Chromium is unable to recover your settings.
+           Update Helium
+         </message>
+         <message name="IDS_HELIUM_APPROVE_UPDATE_STATUS" desc="Status on the About page when a Helium update is waiting for the user to install it from the app menu. Mac-only.">
+-          Version <ph name="VERSION">$1<ex>0.22.1.1</ex></ph> needs your approval to install. Choose "Update Helium" in the menu to continue.
++          Version <ph name="VERSION">$1<ex>0.22.1.1</ex></ph> needs your approval to install. Press "Install update" next to the menu to continue.
+         </message>
+       </if>
+ 
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -1952,6 +1952,12 @@ are declared in tools/grit/grit_args.gni.
+       <message name="IDS_SHORTCUT_COMMAND_TOGGLE_MUTE_SITE" desc="Command name shown on the Settings shortcuts page for muting or unmuting the current site.">
+         Mute or unmute site
+       </message>
++      <message name="IDS_SLICK_INSTALL_UPDATE" desc="The toolbar button that appears when an update is ready. Pressing it installs the update.">
++        Install update
++      </message>
++      <message name="IDS_SLICK_INSTALL_UPDATE_TOOLTIP" desc="Tooltip of the button that installs an update.">
++        Slick closes, updates and opens again with your tabs
++      </message>
+       <if expr="not use_titlecase">
+ 
+         <message name="IDS_PROFILING_ENABLED" desc="The toggle to turn profiling on / off">
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1061,6 +1061,8 @@ source_set("core") {
+     "slick/flow/flow_service.h",
+     "slick/flow/flow_ui.cc",
+     "slick/flow/flow_ui.h",
++    "slick/update/update_state.cc",
++    "slick/update/update_state.h",
+     "slick/report/report_ui.cc",
+     "slick/report/report_ui.h",
+     "slick/slick_memory_limiter.cc",
+--- a/chrome/browser/ui/toolbar/app_menu_icon_controller.cc
++++ b/chrome/browser/ui/toolbar/app_menu_icon_controller.cc
+@@ -10,6 +10,7 @@
+ #include "build/build_config.h"
+ #include "chrome/browser/defaults.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/slick/update/update_state.h"
+ #include "chrome/browser/ui/global_error/global_error.h"
+ #include "chrome/browser/ui/global_error/global_error_service_factory.h"
+ #include "chrome/browser/ui/ui_features.h"
+@@ -177,7 +178,8 @@ AppMenuIconController::GetTypeAndSeverity() const {
+   }
+ #endif
+ 
+-  if (browser_defaults::kShowUpgradeMenuItem &&
++  // Slick: "Install update" has its own button, so the menu button stays plain.
++  if (browser_defaults::kShowUpgradeMenuItem && !slick::update::IsReady() &&
+       upgrade_detector_->notify_upgrade()) {
+     UpgradeDetector::UpgradeNotificationAnnoyanceLevel level =
+         upgrade_detector_->upgrade_notification_stage();
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "chrome/browser/slick/update/update_state.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
+ 
+ #include <algorithm>
+@@ -165,6 +166,7 @@
+ #include "ui/views/background.h"
+ #include "ui/views/cascading_property.h"
+ #include "ui/views/controls/button/label_button.h"
++#include "ui/views/controls/button/md_text_button.h"
+ #include "ui/views/controls/separator.h"
+ #include "ui/views/layout/fill_layout.h"
+ #include "ui/views/layout/flex_layout.h"
+@@ -763,6 +765,27 @@ void ToolbarView::Init() {
+     overflow_button_->SetVisible(false);
+   }
+ 
++  // Slick: one press finishes an update and reopens the browser.
++  slick_update_button_ = AddChildView(std::make_unique<views::MdTextButton>(
++      base::BindRepeating([](const ui::Event&) { slick::update::Install(); }),
++      l10n_util::GetStringUTF16(IDS_SLICK_INSTALL_UPDATE)));
++  slick_update_button_->SetStyle(ui::ButtonStyle::kProminent);
++  slick_update_button_->SetTooltipText(
++      l10n_util::GetStringUTF16(IDS_SLICK_INSTALL_UPDATE_TOOLTIP));
++  slick_update_button_->SetCustomPadding(gfx::Insets::VH(2, 12));
++  slick_update_button_->SetProperty(
++      views::kMarginsKey,
++      gfx::Insets::VH(
++          0, GetLayoutConstant(LayoutConstant::kToolbarIconDefaultMargin) * 2));
++  slick_update_button_->SetProperty(
++      views::kFlexBehaviorKey,
++      views::FlexSpecification(views::MinimumFlexSizeRule::kPreferred,
++                               views::MaximumFlexSizeRule::kPreferred));
++  slick_update_subscription_ =
++      slick::update::AddChangedCallback(base::BindRepeating(
++          &ToolbarView::UpdateSlickUpdateButton, base::Unretained(this)));
++  UpdateSlickUpdateButton();
++
+   // WebUI app menu button handles these internally, so no need to set these
+   // properties here, and the control is added as part of the WebUI toolbar.
+   if (!features::IsWebUIAppMenuButtonEnabled()) {
+@@ -1723,6 +1746,10 @@ gfx::Size ToolbarView::CalculatePreferredSize(
+   return size;
+ }
+ 
++void ToolbarView::UpdateSlickUpdateButton() {
++  slick_update_button_->SetVisible(slick::update::IsReady());
++}
++
+ gfx::Size ToolbarView::GetMinimumSize() const {
+   gfx::Size size;
+   switch (display_mode_) {
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.h
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.h
+@@ -9,6 +9,7 @@
+ #include <optional>
+ #include <vector>
+ 
++#include "base/callback_list.h"
+ #include "base/gtest_prod_util.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+@@ -74,6 +75,7 @@ class TabStripRegionView;
+ namespace views {
+ class FlexLayout;
+ class LabelButton;
++class MdTextButton;
+ }  // namespace views
+ 
+ namespace glic {
+@@ -551,6 +553,11 @@ class ToolbarView : public views::AccessiblePaneView,
+   // `toolbar_controller_`.
+   raw_ptr<OverflowButton> overflow_button_ = nullptr;
+ 
++  // Slick: "Install update", shown once an update is ready.
++  void UpdateSlickUpdateButton();
++  raw_ptr<views::MdTextButton> slick_update_button_ = nullptr;
++  base::CallbackListSubscription slick_update_subscription_;
++
+   base::CallbackListSubscription vertical_tab_mode_subscription_;
+   base::CallbackListSubscription vertical_tab_collapse_subscription_;
+ 

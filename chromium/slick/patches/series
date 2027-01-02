@@ -20,3 +20,4 @@ slick/slick-passwords.patch
 slick/slick-quick-shift-access.patch
 slick/slick-tabs.patch
 slick/slick-import.patch
+slick/slick-update.patch
