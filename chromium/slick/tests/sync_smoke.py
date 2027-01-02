@@ -189,6 +189,13 @@ with sync_playwright() as p:
         two.stop(); send(one, 'sent while two was closed'); until(lambda: 'Sending' not in one.flow.locator('#items').inner_text())
         two.start(); open_page(two); r['after opening two, seconds'] = until(sees(two, 'sent while two was closed'))
         assert two.flow.locator('#items').inner_text().count('example.com/shifted') == 1, 'something arrived twice'
+        # The start page names the other computer. Something that comes while Quick Shift is out of sight is marked there until it is opened.
+        def row(c): c.start = c.tab('chrome://newtab/'); time.sleep(3); return c.start.locator('#slickShift').inner_text()
+        r['start page'] = row(two); assert 'Computer one' in r['start page'], r['start page']
+        two.start.bring_to_front(); send(one, 'https://example.com/out-of-sight'); until(sees(two, 'out-of-sight')); r['with news'] = row(two)
+        assert 'Something new' in r['with news'], r['with news']
+        two.start.locator('#slickShift').click(); two.start.wait_for_url('**://quick-shift/**'); until(lambda: 'out-of-sight' in two.start.locator('#items').inner_text())
+        r['after opening'] = row(two); assert 'Something new' not in r['after opening'], r['after opening']
         return r
 
     @step('4c_passwords')
