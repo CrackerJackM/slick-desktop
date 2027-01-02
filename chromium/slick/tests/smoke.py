@@ -250,6 +250,8 @@ with sync_playwright() as p:
           videoCapabilities: [{contentType: 'video/mp4; codecs="avc1.42E01E"'}]}]).then(a => a.createMediaKeys()).then(() => 'plays', String),
           new Promise(r => setTimeout(() => r('no answer'), 45000))])"""
         pg = tab('https://example.com/', 2); first = pg.evaluate('() => { window.asked = (%s)(); }' % ask); time.sleep(6); shot('22_what_the_user_sees')
+        import pyautogui  # the Allow button, where the two machines draw it
+        pyautogui.click(*((370, 554) if MAC else (309, 486))); time.sleep(35); shot('22_allowed')
         c = tab('chrome://components/', 3); before = c.locator('body').inner_text()
         for _i in range(c.locator('.button-check-update').count()): c.locator('.button-check-update').nth(_i).click()
         time.sleep(30); shot('22_components'); listed = c.locator('body').inner_text()
@@ -258,10 +260,10 @@ with sync_playwright() as p:
     @step('23_translate')
     def _():
         import pyautogui
-        pg = tab('https://www.lemonde.fr/', 6)
-        pyautogui.rightClick(40, 600); time.sleep(2); shot('23_menu')
-        pyautogui.write('translate', interval=0.05); time.sleep(.5)
-        if 'translate' not in pg.url: pyautogui.press('enter')
+        pg = tab('https://example.com/', 3)
+        pyautogui.rightClick(40, 640); time.sleep(2); shot('23_menu')
+        pyautogui.write('translate' if MAC else 't', interval=0.05); time.sleep(.5)
+        if MAC: pyautogui.press('enter')
         time.sleep(8); assert 'translate.goo' in pg.url or 'translate.goog' in pg.url, pg.url
         return pg.url
 

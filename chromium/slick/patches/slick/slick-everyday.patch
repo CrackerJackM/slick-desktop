@@ -114,7 +114,17 @@
    registry->RegisterStringPref(
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-@@ -2714,6 +2714,8 @@ void RenderViewContextMenu::AppendPageItems() {
+@@ -1719,7 +1719,8 @@ void RenderViewContextMenu::RecordUsedItem(int id) {
+   int enum_id =
+       FindUMAEnumValueForCommand(id, UmaEnumIdLookupType::GeneralEnumId);
+   if (enum_id == -1) {
+-    NOTREACHED() << "Update UmaEnumForCommand(). Unhandled IDC: " << id;
++    // Slick: its own items have no number, and a missing one ends the browser.
++    return;
+   }
+ 
+   UMA_HISTOGRAM_EXACT_LINEAR(
+@@ -2714,6 +2715,8 @@ void RenderViewContextMenu::AppendPageItems() {
      // Translate to language
      if (CanTranslate(/*menu_logging=*/true)) {
        AppendTranslateItem();
@@ -123,7 +133,7 @@
      }
  
      menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
-@@ -2810,6 +2812,8 @@ void RenderViewContextMenu::AppendPageItems() {
+@@ -2810,6 +2813,8 @@ void RenderViewContextMenu::AppendPageItems() {
  
    if (CanTranslate(/*menu_logging=*/true)) {
      AppendTranslateItem();
@@ -132,7 +142,7 @@
    }
  }
  
-@@ -2935,6 +2939,16 @@ void RenderViewContextMenu::AppendTranslateItem() {
+@@ -2935,6 +2940,16 @@ void RenderViewContextMenu::AppendTranslateItem() {
                                       ui::kColorMenuIcon, kTabMenuIconSize));
  }
  
@@ -149,7 +159,7 @@
  void RenderViewContextMenu::AppendTranslateOrPartialTranslateItem() {
  #if !BUILDFLAG(IS_CHROMEOS)
    if (search::DefaultSearchProviderIsGoogle(GetProfile())) {
-@@ -3656,6 +3670,7 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
+@@ -3656,6 +3671,7 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
        return navigation_allowed && params_.link_url.is_valid() &&
               IsOpenLinkAllowedByDlp(params_.link_url);
  
@@ -157,7 +167,7 @@
      case IDC_SLICK_FLOW_SEND_LINK:
      case IDC_SLICK_FLOW_SEND_PAGE:
        return true;
-@@ -4369,6 +4384,22 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+@@ -4369,6 +4385,22 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
        ExecTranslate();
        break;
  
