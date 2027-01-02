@@ -80,6 +80,8 @@ def compile_ours_first(repo, name):
         edit(repo / 'devutils' / 'shared.sh', '-C "$_out_dir" chrome chromedriver)',
              '-C "$_out_dir" ${SLICK_TARGETS-chrome chromedriver})')
         edit(repo / '.github' / 'scripts' / 'github_build.sh', '_error_code=0\ntimeout -k 7m', '''_error_code=0
+# Bring the build plan up to date first: a tree from an earlier build has an older one.
+SLICK_TARGETS=build.ninja "$_root_dir/devutils/shared.sh" build
 _first="$(python3 "$_root_dir/slick_first_targets.py" "$_root_dir/helium-chromium" "$_src_dir" | tr '\\n' ' ')"
 SLICK_TARGETS="$_first" timeout -k 7m -s SIGTERM "${_remaining_time}s" \\
     "$_root_dir/devutils/shared.sh" build -k 0 || _error_code=$?
@@ -90,7 +92,9 @@ _remaining_time=$(( 360*60 - 60*60 - $(date +%s) + epoch_job_start ))
 timeout -k 7m''')
     else:
         edit(repo / 'build.py', '    gn.autoninja(gn.RELEASE_TARGETS, args.thread_count, timeout)\n', '''    # A Windows command line is short, so a few at a time.
+    # First the plan itself: a tree from an earlier build has an older one.
     import slick_first_targets
+    gn.autoninja(['build.ninja'], args.thread_count, timeout)
     first = slick_first_targets.targets(SOURCE_TREE.parent.parent / 'helium-chromium', SOURCE_TREE)
     failed = None
     for i in range(0, len(first), 30):
