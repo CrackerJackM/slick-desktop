@@ -156,7 +156,15 @@
    registry->RegisterTimePref(prefs::kPdfInfoBarLastShown, base::Time());
 --- a/chrome/browser/ui/layout_constants.cc
 +++ b/chrome/browser/ui/layout_constants.cc
-@@ -36,6 +36,28 @@ HeliumUiDensity GetHeliumUiDensity() {
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/browser/ui/layout_constants.h"
+ 
++#include <array>
+ #include <utility>
+ 
+ #include "base/notreached.h"
+@@ -36,6 +37,28 @@ HeliumUiDensity GetHeliumUiDensity() {
    return density;
  }
  
@@ -173,12 +181,12 @@
 +}
 +
 +int GetSlickTabExtraHeight() {
-+  constexpr int kExtra[] = {0, 4, 10};
++  constexpr std::array<int, 3> kExtra = {0, 4, 10};
 +  return kExtra[GetSlickTabSize()];
 +}
 +
 +int GetSlickTabExtraWidth() {
-+  constexpr int kExtra[] = {0, 16, 40};
++  constexpr std::array<int, 3> kExtra = {0, 16, 40};
 +  return kExtra[GetSlickTabSize()];
 +}
 +

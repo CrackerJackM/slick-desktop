@@ -1,0 +1,508 @@
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -663,6 +663,7 @@
+ #define IDC_SLICK_FLOW_SEND_PAGE        56462
+ #define IDC_SLICK_REPORT                56463
+ #define IDC_SLICK_ACCOUNT               56464
++#define IDC_SLICK_TRANSLATE             56465
+ #define IDC_SLICK_FLOW_DEVICE_START     56470
+ #define IDC_SLICK_FLOW_DEVICE_END       56489
+ 
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -1952,6 +1952,9 @@ are declared in tools/grit/grit_args.gni.
+       <message name="IDS_SHORTCUT_COMMAND_TOGGLE_MUTE_SITE" desc="Command name shown on the Settings shortcuts page for muting or unmuting the current site.">
+         Mute or unmute site
+       </message>
++      <message name="IDS_SLICK_TRANSLATE" desc="The menu item that opens the page translated by Google Translate.">
++        Translate page with Google
++      </message>
+       <message name="IDS_SLICK_INSTALL_UPDATE" desc="The toolbar button that appears when an update is ready. Pressing it installs the update.">
+         Install update
+       </message>
+--- a/chrome/app/settings_strings.grdp
++++ b/chrome/app/settings_strings.grdp
+@@ -1290,6 +1290,12 @@
+     <message name="IDS_SETTINGS_SLICK_MEMORY_LIMIT_DESCRIPTION" desc="Description for the dropdown that sets a memory limit for the whole browser.">
+       Limits how much memory Slick uses. When it goes over, background tabs are put to sleep one at a time. They reload when you click them. The tab you are using is never touched.
+     </message>
++    <message name="IDS_SETTINGS_SLICK_NETWORK_LIMIT_LABEL" desc="Label for the dropdown that sets a download speed limit for the whole browser.">
++      Download speed limit
++    </message>
++    <message name="IDS_SETTINGS_SLICK_NETWORK_LIMIT_DESCRIPTION" desc="Description for the dropdown that sets a download speed limit for the whole browser.">
++      Keeps all tabs together under this speed, so games and calls on this computer get the rest.
++    </message>
+     <message name="IDS_SETTINGS_SLICK_MEMORY_LIMIT_OFF" desc="Dropdown option that turns the browser memory limit off.">
+       Off
+     </message>
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1061,6 +1061,8 @@ source_set("core") {
+     "slick/flow/flow_service.h",
+     "slick/flow/flow_ui.cc",
+     "slick/flow/flow_ui.h",
++    "slick/network/network_limiter.cc",
++    "slick/network/network_limiter.h",
+     "slick/update/update_state.cc",
+     "slick/update/update_state.h",
+     "slick/report/report_ui.cc",
+--- a/chrome/browser/chrome_browser_main.cc
++++ b/chrome/browser/chrome_browser_main.cc
+@@ -72,6 +72,7 @@
+ #include "chrome/browser/sessions/chrome_serialized_navigation_driver.h"
+ #include "chrome/browser/shell_integration.h"
+ #include "chrome/browser/slick/flow/flow_service.h"
++#include "chrome/browser/slick/network/network_limiter.h"
+ #include "chrome/browser/slick/slick_memory_limiter.h"
+ #include "chrome/browser/startup_data.h"
+ #include "chrome/browser/translate/chrome_translate_client.h"
+@@ -1748,6 +1749,7 @@ void ChromeBrowserMainParts::PreBrowserStart() {
+ 
+   // Slick: optional memory limit from Settings > Performance.
+   slick::MemoryLimiter::GetInstance()->Start();
++  slick::NetworkLimiter::GetInstance()->Start();
+ 
+   // Slick: sharing between devices, once one has been linked.
+   slick::flow::FlowService::GetInstance()->StartIfUsed();
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -35,6 +35,7 @@
+ #include "chrome/browser/ui/omnibox/omnibox_everywhere/omnibox_everywhere_prefs.h"
+ #include "chrome/browser/ui/safety_hub/safety_hub_prefs.h"
+ #include "chrome/browser/ui/tabs/tab_strip_prefs.h"
++#include "chrome/browser/slick/network/network_limiter.h"
+ #include "chrome/browser/slick/slick_memory_limiter.h"
+ #include "chrome/browser/ui/toolbar/toolbar_pref_names.h"
+ #include "chrome/common/extensions/api/settings_private.h"
+@@ -339,6 +340,8 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+       settings_api::PrefType::kNumber;
+   // Slick: memory limit on the Performance page.
+   (*s_allowlist)[slick::kMemoryLimitMbPref] = settings_api::PrefType::kNumber;
++  (*s_allowlist)[slick::kNetworkLimitMbpsPref] =
++      settings_api::PrefType::kNumber;
+   // Slick: "Force dark pages" toggle on the Appearance page.
+   (*s_allowlist)[::prefs::kWebKitForceDarkModeEnabled] =
+       settings_api::PrefType::kBoolean;
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -86,6 +86,7 @@
+ #include "chrome/browser/serial/serial_policy_allowed_ports.h"
+ #include "chrome/browser/sharing_hub/sharing_hub_features.h"
+ #include "chrome/browser/signin/chrome_signin_client.h"
++#include "chrome/browser/slick/network/network_limiter.h"
+ #include "chrome/browser/slick/slick_memory_limiter.h"
+ #include "chrome/browser/signin/signin_promo_util.h"
+ #include "chrome/browser/ssl/ssl_config_service_manager.h"
+@@ -1802,6 +1803,7 @@ void RegisterLocalState(PrefRegistrySimple* registry) {
+   ChromeContentBrowserClient::RegisterLocalStatePrefs(registry);
+ #if !BUILDFLAG(IS_ANDROID)
+   slick::MemoryLimiter::RegisterLocalStatePrefs(registry);
++  slick::NetworkLimiter::RegisterLocalStatePrefs(registry);
+ #endif
+ #if BUILDFLAG(CHROME_FOR_TESTING)
+   chrome_for_testing::RegisterPrefs(registry);
+--- a/chrome/browser/profiles/profile.cc
++++ b/chrome/browser/profiles/profile.cc
+@@ -332,7 +332,7 @@ const char Profile::kProfileKey[] = "__PROFILE__";
+ void Profile::RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterBooleanPref(
+       prefs::kSearchSuggestEnabled,
+-      false,
++      true,
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
+ #if BUILDFLAG(IS_ANDROID)
+   registry->RegisterStringPref(
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -2714,6 +2714,8 @@ void RenderViewContextMenu::AppendPageItems() {
+     // Translate to language
+     if (CanTranslate(/*menu_logging=*/true)) {
+       AppendTranslateItem();
++    } else {
++      AppendSlickTranslateItem();
+     }
+ 
+     menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
+@@ -2810,6 +2812,8 @@ void RenderViewContextMenu::AppendPageItems() {
+ 
+   if (CanTranslate(/*menu_logging=*/true)) {
+     AppendTranslateItem();
++  } else {
++    AppendSlickTranslateItem();
+   }
+ }
+ 
+@@ -2935,6 +2939,16 @@ void RenderViewContextMenu::AppendTranslateItem() {
+                                      ui::kColorMenuIcon, kTabMenuIconSize));
+ }
+ 
++void RenderViewContextMenu::AppendSlickTranslateItem() {
++  const GURL& url = params_.page_url;
++  if (!url.SchemeIsHTTPOrHTTPS() || url.HostIsIPAddress() ||
++      net::IsLocalhost(url) || url.DomainIs("translate.goog") ||
++      url.DomainIs("translate.goo" "gle.com") || IsPasswordField()) {
++    return;
++  }
++  menu_model_.AddItemWithStringId(IDC_SLICK_TRANSLATE, IDS_SLICK_TRANSLATE);
++}
++
+ void RenderViewContextMenu::AppendTranslateOrPartialTranslateItem() {
+ #if !BUILDFLAG(IS_CHROMEOS)
+   if (search::DefaultSearchProviderIsGoogle(GetProfile())) {
+@@ -3656,6 +3670,7 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
+       return navigation_allowed && params_.link_url.is_valid() &&
+              IsOpenLinkAllowedByDlp(params_.link_url);
+ 
++    case IDC_SLICK_TRANSLATE:
+     case IDC_SLICK_FLOW_SEND_LINK:
+     case IDC_SLICK_FLOW_SEND_PAGE:
+       return true;
+@@ -4369,6 +4384,22 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+       ExecTranslate();
+       break;
+ 
++    case IDC_SLICK_TRANSLATE: {
++      // Google fetches the page itself, so only its address is sent. The name
++      // is split because Helium's build rewrites whole Google addresses.
++      std::string language = g_browser_process->GetApplicationLocale();
++      if (!language.starts_with("zh")) {
++        language = language.substr(0, language.find('-'));
++      }
++      GURL url("https://translate.goo" "gle.com/translate");
++      url = net::AppendQueryParameter(url, "sl", "auto");
++      url = net::AppendQueryParameter(url, "tl", language);
++      url = net::AppendQueryParameter(url, "u", params_.page_url.spec());
++      OpenURL(url, GURL(), url::Origin(), WindowOpenDisposition::CURRENT_TAB,
++              ui::PAGE_TRANSITION_LINK);
++      break;
++    }
++
+     case IDC_CONTENT_CONTEXT_PARTIAL_TRANSLATE:
+       ExecPartialTranslate();
+       break;
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.h
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.h
+@@ -366,6 +366,8 @@ class RenderViewContextMenu
+   void AppendPrintItem();
+   void AppendPartialTranslateItem();
+   void AppendTranslateItem();
++  // Slick: Google's translated copy of a public page.
++  void AppendSlickTranslateItem();
+   void AppendTranslateOrPartialTranslateItem();
+   void AppendMediaRouterItem();
+   void AppendReadAnythingItem();
+--- a/chrome/browser/resources/extensions/sidebar.html.ts
++++ b/chrome/browser/resources/extensions/sidebar.html.ts
+@@ -53,6 +53,13 @@ ${this.showDeveloperPromo_() ? html`
+     </span>
+   </div>
+ ` : ''}
++<div class="separator"></div>
++<a class="cr-nav-menu-item" id="moreExtensions" target="_blank"
++    href="https://chromewebstore.google.com/category/extensions">
++  <cr-icon icon="cr:add"></cr-icon>
++  Chrome Web Store
++  <cr-ripple></cr-ripple>
++</a>
+ <!--_html_template_end_-->`;
+   // clang-format on
+ }
+--- a/chrome/browser/resources/settings/about_page/about_page.html.ts
++++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
+@@ -84,6 +84,11 @@ export function getHtml(this: SettingsAboutPageElement) {
+       external>
+   </cr-link-row>
+ </if>
++  <settings-toggle-button id="slickUpdates" class="hr"
++      pref-key="helium.services.browser_updates"
++      label="$i18n{heliumUpdatesToggle}"
++      sub-label="$i18n{heliumUpdatesToggleDescription}">
++  </settings-toggle-button>
+   <cr-link-row class="hr" @click="${this.onManagementPageClick_}"
+       start-icon="${this.managedByIcon_}" label="$i18n{managementPage}"
+       role-description="$i18n{subpageArrowRoleDescription}"
+--- a/chrome/browser/resources/settings/about_page/about_page.ts
++++ b/chrome/browser/resources/settings/about_page/about_page.ts
+@@ -11,6 +11,7 @@
+ import '../relaunch_confirmation_dialog.js';
+ // </if>
+ import '../settings_page/settings_section.js';
++import '../controls/settings_toggle_button.js';
+ import 'chrome://resources/cr_elements/cr_button/cr_button.js';
+ import 'chrome://resources/cr_elements/cr_icon_button/cr_icon_button.js';
+ import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
+--- a/chrome/browser/resources/settings/autofill_page/autofill_page.html.ts
++++ b/chrome/browser/resources/settings/autofill_page/autofill_page.html.ts
+@@ -8,80 +8,19 @@ import type {SettingsAutofillPageElement} from './autofill_page.js';
+ 
+ export function getHtml(this: SettingsAutofillPageElement) {
+   return html`<!--_html_template_start_-->
+-<h1 id="title">$i18n{autofillPageTitle}</h1>
+-<div id="subtitle" class="secondary">$i18n{yourSavedInfoPageDescription}</div>
+-<settings-account-card></settings-account-card>
+-
+-<h2 id="autofillPageTitle" class="section-header">
+-  $i18n{autofillPageTitle}
+-</h2>
+-<div class="card-container" @data-category-click="${this.onDataCategoryClick_}"
+-    @data-chip-click="${this.onDataChipClick_}">
+-  <category-reference-card card-title="$i18n{localPasswordManager}" is-external
+-      .categoryId="${this.hierarchy_.passwordManager.id}"
+-      .chips="${this.getVisibleChips_(this.hierarchy_.passwordManager.chips)}">
+-  </category-reference-card>
+-  <category-reference-card id="paymentManagerButton"
+-      card-title="$i18n{paymentsTitle}"
+-      .categoryId="${this.hierarchy_.payments.id}"
+-      .chips="${this.getVisibleChips_(this.hierarchy_.payments.chips)}">
+-  </category-reference-card>
+-  <category-reference-card id="addressesManagerButton"
+-      card-title="$i18n{contactInfoTitle}"
+-      .categoryId="${this.hierarchy_.contactInfo.id}"
+-      .chips="${this.getVisibleChips_(this.hierarchy_.contactInfo.chips)}">
+-  </category-reference-card>
+-  <category-reference-card id="identityManagerButton"
+-      card-title="$i18n{identityDocsCardTitle}"
+-      .categoryId="${this.hierarchy_.identityDocs.id}"
+-      .chips="${this.getVisibleChips_(this.hierarchy_.identityDocs.chips)}">
+-  </category-reference-card>
+-  <category-reference-card id="travelManagerButton"
+-      card-title="$i18n{travelCardTitle}"
+-      .categoryId="${this.hierarchy_.travel.id}"
+-      .chips="${this.getVisibleChips_(this.hierarchy_.travel.chips)}">
+-  </category-reference-card>
+-  ${this.isShoppingEnabled_ ? html`
+-    <category-reference-card id="shoppingManagerButton"
+-        card-title="$i18n{shoppingCardTitle}"
+-        .categoryId="${this.hierarchy_.shopping.id}"
+-        .chips="${this.getVisibleChips_(this.hierarchy_.shopping.chips)}">
+-    </category-reference-card>
+-  ` : ''}
+-  ${this.showSuggestionsFromGeminiSettings_ ? html`
+-    <div id="suggestionsFromGeminiCard">
+-      <cr-link-row id="suggestionsFromGeminiLinkRow"
+-          label="$i18n{autofillPersonalContextSettingsTitle}"
+-          @click="${this.onSuggestionsFromGeminiClick_}">
+-      </cr-link-row>
+-      <hr>
+-      <div id="suggestionsFromGeminiSubLabel" class="secondary">
+-        <cr-icon icon="${this.spark_}" aria-hidden="true"></cr-icon>
+-        $i18n{autofillPersonalContextSettingsSummary}
+-      </div>
+-    </div>
+-  ` : ''}
+-</div>
+-
+-<settings-section page-title="$i18n{yourSavedInfoAutofillSettingsLabel}">
+-  <collapsible-autofill-settings-card></collapsible-autofill-settings-card>
+-</settings-section>
+-
+-<settings-section page-title="$i18n{yourSavedInfoRelatedServicesTitle}">
+-  <div route-path="default">
+-    <cr-link-row id="passwordManagerButton" label="$i18n{localPasswordManager}"
+-        @click="${this.onPasswordManagerRelatedServiceClick_}"
+-        start-icon="cr20:password-manager" external>
+-    </cr-link-row>
+-    <cr-link-row id="googleWalletButton" label="$i18n{googleWalletTitle}"
+-        @click="${this.onGoogleWalletRelatedServiceClick_}"
+-        start-icon="settings20:wallet" external>
+-    </cr-link-row>
+-    <cr-link-row id="googleAccountButton" label="$i18n{googleAccount}"
+-        @click="${this.onGoogleAccountRelatedServiceClick_}"
+-        start-icon="settings20:google" external>
+-    </cr-link-row>
+-  </div>
++<settings-section page-title="$i18n{autofillPageTitle}">
++  <cr-link-row id="passwordManagerButton" label="$i18n{localPasswordManager}"
++      @click="${this.onPasswordManagerRelatedServiceClick_}"
++      start-icon="cr20:password-manager" external>
++  </cr-link-row>
++  <cr-link-row id="addressesManagerButton" class="hr"
++      label="$i18n{contactInfoTitle}" @click="${this.onSlickAddressesClick_}"
++      role-description="$i18n{subpageArrowRoleDescription}">
++  </cr-link-row>
++  <cr-link-row id="paymentManagerButton" class="hr"
++      label="$i18n{paymentsTitle}" @click="${this.onSlickPaymentsClick_}"
++      role-description="$i18n{subpageArrowRoleDescription}">
++  </cr-link-row>
+ </settings-section>
+ <!--_html_template_end_-->`;
+ }
+--- a/chrome/browser/resources/settings/autofill_page/autofill_page.ts
++++ b/chrome/browser/resources/settings/autofill_page/autofill_page.ts
+@@ -563,6 +563,14 @@ export class SettingsAutofillPageElement extends
+     }
+   }
+ 
++  protected onSlickAddressesClick_() {
++    Router.getInstance().navigateTo(routes.CONTACT_INFO);
++  }
++
++  protected onSlickPaymentsClick_() {
++    Router.getInstance().navigateTo(routes.PAYMENTS);
++  }
++
+   protected onSuggestionsFromGeminiClick_() {
+     this.metricsBrowserProxy_.recordSuggestionsFromGeminiEntryPointClick(
+         SuggestionsFromGeminiEntryPoint.YOUR_SAVED_INFO);
+--- a/chrome/browser/resources/settings/performance_page/memory_page.html.ts
++++ b/chrome/browser/resources/settings/performance_page/memory_page.html.ts
+@@ -66,5 +66,16 @@ export function getHtml(this: SettingsMemoryPageElement) {
+         .menuOptions="${this.slickMemoryLimitOptions_}">
+     </settings-dropdown-menu>
+   </div>
++  <div class="cr-row">
++    <div class="flex cr-padded-text">
++      <div aria-hidden="true">$i18n{slickNetworkLimitLabel}</div>
++      <div class="cr-secondary-text">$i18n{slickNetworkLimitDescription}</div>
++    </div>
++    <settings-dropdown-menu id="slickNetworkLimit"
++        label="$i18n{slickNetworkLimitLabel}"
++        pref-key="slick.network_limit_mbps"
++        .menuOptions="${this.slickNetworkLimitOptions_}">
++    </settings-dropdown-menu>
++  </div>
+ </settings-section><!--_html_template_end_-->`;
+ }
+--- a/chrome/browser/resources/settings/performance_page/memory_page.ts
++++ b/chrome/browser/resources/settings/performance_page/memory_page.ts
+@@ -57,9 +57,21 @@ export class SettingsMemoryPageElement extends SettingsMemoryPageElementBase {
+       numericCheckedValue_: {type: Number},
+       memorySaverStatePref_: {type: Object},
+       slickMemoryLimitOptions_: {type: Array},
++      slickNetworkLimitOptions_: {type: Array},
+     };
+   }
+ 
++  // Slick: megabits per second for the slick.network_limit_mbps pref. 0 is off.
++  protected accessor slickNetworkLimitOptions_: DropdownMenuOptionList = [
++    {value: 0, name: loadTimeData.getString('slickMemoryLimitOff')},
++    {value: 1, name: '1 Mbps'},
++    {value: 5, name: '5 Mbps'},
++    {value: 10, name: '10 Mbps'},
++    {value: 25, name: '25 Mbps'},
++    {value: 50, name: '50 Mbps'},
++    {value: 100, name: '100 Mbps'},
++  ];
++
+   // Slick: values are megabytes for the slick.memory_limit_mb pref. 0 is off.
+   protected accessor slickMemoryLimitOptions_: DropdownMenuOptionList = [
+     {value: 0, name: loadTimeData.getString('slickMemoryLimitOff')},
+--- a/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
++++ b/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
+@@ -51,12 +51,6 @@ export function getHtml(this: SettingsPrivacyPageElement) {
+       @click="${this.onSiteSettingsLinkRowClick_}"
+       role-description="$i18n{subpageArrowRoleDescription}">
+   </cr-link-row>
+-  <cr-link-row id="heliumServicesLinkRow" start-icon="cr:chrome-product"
+-      class="hr" label="$i18n{heliumServicesTitle}"
+-      sub-label="$i18n{heliumServicesDescription}"
+-      @click="${this.onHeliumServicesPageClick_}"
+-      role-description="$i18n{subpageArrowRoleDescription}">
+-  </cr-link-row>
+   <cr-toast id="deleteBrowsingDataToast" duration="5000">
+     <div>${this.dbdDeletionConfirmationToastLabel_}</div>
+   </cr-toast>
+--- a/chrome/browser/resources/settings/route.ts
++++ b/chrome/browser/resources/settings/route.ts
+@@ -262,6 +262,19 @@ function createRoutes(): SettingsRoutes {
+     addPrivacyChildRoutes(r);
+   }
+ 
++  if (visibility.yourSavedInfo !== false) {
++    r.AUTOFILL = r.BASIC.createSection(
++        '/autofill', 'yourSavedInfo',
++        loadTimeData.getString('autofillPageTitle'));
++    r.PAYMENTS = r.AUTOFILL.createChild('/payments');
++    r.CONTACT_INFO = r.AUTOFILL.createChild('/contactInfo');
++    r.IDENTITY_DOCS = r.AUTOFILL.createChild('/identityDocs');
++    r.TRAVEL = r.AUTOFILL.createChild('/travel');
++    // <if expr="is_win or is_macosx">
++    r.PASSKEYS = r.AUTOFILL.createChild('/passkeys');
++    // </if>
++  }
++
+   // <if expr="not is_chromeos">
+   if (!isSettingsRefresh2026Enabled && visibility.defaultBrowser !== false) {
+     r.DEFAULT_BROWSER = r.BASIC.createSection(
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+@@ -51,7 +51,7 @@ ${this.showResetProfileBanner_ ? html`
+     </div>
+   ` : ''}
+ 
+-  ${false ? html`
++  ${this.showPage_(this.pageVisibility_?.yourSavedInfo) ? html`
+     <div slot="view" id="yourSavedInfo">
+       ${this.renderPlugin_(this.routes_.AUTOFILL) ? html`
+         <settings-autofill-page-index ?in-search-mode="${this.inSearchMode_}">
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+@@ -49,6 +49,13 @@ export function getHtml(this: SettingsMenuElement) {
+       <span class="menu-label">$i18n{privacyPageTitle}</span>
+       <cr-ripple></cr-ripple>
+     </a>
++    <a role="menuitem" id="autofill" href="/autofill"
++        class="cr-nav-menu-item" ?hidden="${
++            this.shouldHideMenuItem_(this.pageVisibility_?.yourSavedInfo)}">
++      <cr-icon icon="settings:password-manager"></cr-icon>
++      <span class="menu-label">$i18n{autofillPageTitle}</span>
++      <cr-ripple></cr-ripple>
++    </a>
+     <a role="menuitem" id="performance" href="/performance"
+         class="cr-nav-menu-item" ?hidden="${
+             this.shouldHideMenuItem_(this.pageVisibility_?.performance)}">
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -1381,6 +1381,9 @@ void AddPerformanceStrings(content::WebUIDataSource* html_source) {
+       {"slickMemoryLimitDescription",
+        IDS_SETTINGS_SLICK_MEMORY_LIMIT_DESCRIPTION},
+       {"slickMemoryLimitOff", IDS_SETTINGS_SLICK_MEMORY_LIMIT_OFF},
++      {"slickNetworkLimitLabel", IDS_SETTINGS_SLICK_NETWORK_LIMIT_LABEL},
++      {"slickNetworkLimitDescription",
++       IDS_SETTINGS_SLICK_NETWORK_LIMIT_DESCRIPTION},
+       {"memorySaverModeLabel",
+        IDS_SETTINGS_PERFORMANCE_MEMORY_SAVER_MODE_SETTING},
+       {"memorySaverModeHeuristicsLabel",
+--- a/components/autofill/core/common/autofill_prefs.cc
++++ b/components/autofill/core/common/autofill_prefs.cc
+@@ -42,7 +42,7 @@ constexpr char kAutofillAiSyncedOptInStatusDeprecated[] =
+ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+   // Synced prefs. Used for cross-device choices, e.g., credit card Autofill.
+   registry->RegisterBooleanPref(
+-      kAutofillProfileEnabled, false,
++      kAutofillProfileEnabled, true,
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
+   registry->RegisterIntegerPref(
+       kAutofillLastVersionDeduped, 0,
+@@ -73,7 +73,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+       kAutofillHasSeenIban, false,
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
+   registry->RegisterBooleanPref(
+-      kAutofillCreditCardEnabled, false,
++      kAutofillCreditCardEnabled, true,
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
+   registry->RegisterBooleanPref(
+       kAutofillPaymentCvcStorage, true,
+--- a/services/network/throttling/throttling_controller.cc
++++ b/services/network/throttling/throttling_controller.cc
+@@ -301,10 +301,17 @@ ThrottlingNetworkInterceptor* ThrottlingController::FindInterceptor(
+ 
+   auto source_profile_map_it =
+       net_log_source_profile_map_.find(net_log_source_id);
+-  if (source_profile_map_it == net_log_source_profile_map_.end()) {
+-    return nullptr;
++  if (source_profile_map_it != net_log_source_profile_map_.end()) {
++    auto it = interceptors_.find(source_profile_map_it->second);
++    if (it != interceptors_.end()) {
++      return it->second.FindInterceptor(url);
++    }
+   }
+-  auto it = interceptors_.find(source_profile_map_it->second);
++  // Slick: everything else goes by the browser's own limit, if one is set. See
++  // chrome/browser/slick/network/network_limiter.cc.
++  static const base::NoDestructor<base::UnguessableToken> slick_limit(
++      *base::UnguessableToken::Deserialize(0x534c49434bull, 0x4c494d4954ull));
++  auto it = interceptors_.find(*slick_limit);
+   return it != interceptors_.end() ? it->second.FindInterceptor(url) : nullptr;
+ }
+ 

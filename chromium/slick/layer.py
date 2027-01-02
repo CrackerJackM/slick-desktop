@@ -73,6 +73,34 @@ enable_{name}=true
     changes.append(f'version ends in {BUILD_NUMBER}, updates signed with Slick\'s key')
 
 
+def compile_ours_first(repo, name):
+    """Slick's own changes are compiled before the other 50,000 files. See devutils/first_targets.py."""
+    shutil.copy(SLICK / 'devutils' / 'first_targets.py', repo / 'slick_first_targets.py')
+    if name == 'macos':
+        edit(repo / 'devutils' / 'shared.sh', '-C "$_out_dir" chrome chromedriver)',
+             '-C "$_out_dir" ${SLICK_TARGETS-chrome chromedriver})')
+        edit(repo / '.github' / 'scripts' / 'github_build.sh', '_error_code=0\ntimeout -k 7m', '''_error_code=0
+_first="$(python3 "$_root_dir/slick_first_targets.py" "$_root_dir/helium-chromium" "$_src_dir" | tr '\\n' ' ')"
+SLICK_TARGETS="$_first" timeout -k 7m -s SIGTERM "${_remaining_time}s" \\
+    "$_root_dir/devutils/shared.sh" build -k 0 || _error_code=$?
+[ "$_error_code" -eq 124 ] && exit 0
+[ "$_error_code" -ne 0 ] && exit "$_error_code"
+_remaining_time=$(( 360*60 - 60*60 - $(date +%s) + epoch_job_start ))
+
+timeout -k 7m''')
+    else:
+        edit(repo / 'build.py', '    gn.autoninja(gn.RELEASE_TARGETS, args.thread_count, timeout)\n', '''    # A Windows command line is short, so a few at a time.
+    import slick_first_targets
+    first = slick_first_targets.targets(SOURCE_TREE.parent.parent / 'helium-chromium', SOURCE_TREE)
+    for i in range(0, len(first), 30):
+        gn.autoninja(['-k', '0', *first[i:i + 30]], args.thread_count, timeout)
+        if args.ci:
+            timeout = int(_CI_STAGE_SECONDS - (int(time.time()) - args.ci))
+
+    gn.autoninja(gn.RELEASE_TARGETS, args.thread_count, timeout)
+''')
+
+
 def edit(path, old, new, count=1):
     """Replace exact text in a file; fail if it is not there exactly `count` times."""
     text = path.read_text()
@@ -135,10 +163,10 @@ def layer_helium(helium):
     if dest.exists():
         sys.exit('layer: this checkout already has the Slick layer. Start from a clean checkout.')
     shutil.copytree(SLICK / 'patches' / 'slick', dest)
-    for name in ('flow', 'report', 'account', 'update'):
+    for name in ('flow', 'report', 'account', 'update', 'network'):
         (dest / f'slick-{name}-sources.patch').write_text(new_sources(name))
     series = helium / 'patches' / 'series'
-    series.write_text(series.read_text().rstrip('\n') + '\n' + (SLICK / 'patches' / 'series').read_text().rstrip('\n') + '\nslick/slick-flow-sources.patch\nslick/slick-report-sources.patch\nslick/slick-account-sources.patch\nslick/slick-update-sources.patch\n')
+    series.write_text(series.read_text().rstrip('\n') + '\n' + (SLICK / 'patches' / 'series').read_text().rstrip('\n') + '\nslick/slick-flow-sources.patch\nslick/slick-report-sources.patch\nslick/slick-account-sources.patch\nslick/slick-update-sources.patch\nslick/slick-network-sources.patch\n')
 
     # 2. renaming step: Chrome/Chromium/Helium -> Slick, chrome:// -> slick://
     utils = helium / 'utils' / 'name_substitution_utils.py'
@@ -338,6 +366,27 @@ void DetectChromeProfiles(
     baseUrl = custom->spec();
   }
 """)
+    # The parts Chromium fetches by itself: the one that plays protected video (Netflix, Spotify) and lists
+    # of bad certificates. Helium's server is only for those who turned Helium's services on, so without
+    # this such video never played. Each part carries its maker's signature.
+    edit(services, """    return ShouldAccessServices(prefs) &&
+            HasAcceptedSchema(prefs, 1) &&
+            prefs.GetBoolean(prefs::kHeliumUpdateFetchingEnabled);
+""", """    // Slick: straight from Google, see GetComponentUpdateURL.
+    return prefs.GetBoolean(prefs::kHeliumUpdateFetchingEnabled);
+""")
+    edit(services, """    return GURL(kComponentServerUrl);
+}
+""", """    if (!ShouldAccessServices(*prefs)) {
+        return GURL("https://update.googleapis.com/service/update2/json");
+    }
+
+    return GURL(kComponentServerUrl);
+}
+""")
+    # Saved addresses and form entries stay on this computer: a Slick account does not say it syncs them.
+    edit(helium / 'patches' / 'helium' / 'core' / 'sync' / 'datatype-policy.patch',
+         '+      AUTOFILL, AUTOFILL_PROFILE,\n', '+      // Slick: saved addresses stay on this computer.\n')
     include = '#include "chrome/browser/slick/update/update_state.h"\n'
     mac = helium / 'chromium' / 'chrome' / 'browser' / 'mac' / 'sparkle_glue.mm'
     edit(mac, '#include "chrome/browser/ui/global_error/global_error.h"\n', include + '#include "chrome/browser/ui/global_error/global_error.h"\n')
@@ -727,9 +776,11 @@ def main():
     if (a.platform_repo / 'sign_and_package_app.sh').exists():
         layer_macos(a.platform_repo)
         layer_updates(a.platform_repo, 'flags.macos.gn', 'sparkle')
+        compile_ours_first(a.platform_repo, 'macos')
     elif (a.platform_repo / 'installer' / 'helium.nsi').exists():
         layer_windows(a.platform_repo, helium)
         layer_updates(a.platform_repo, 'flags.windows.gn', 'winsparkle')
+        compile_ours_first(a.platform_repo, 'windows')
     else:
         sys.exit(f'layer: {a.platform_repo} is neither helium-macos nor helium-windows')
     print(f'layer: Slick layer applied ({len(changes)} edits)')
