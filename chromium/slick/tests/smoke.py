@@ -203,6 +203,73 @@ with sync_playwright() as p:
         row.click(); pg.wait_for_url('**://quick-shift/**', timeout=10000)
         return {'said': said, 'box': box}
 
+    @step('18_search_suggestions')
+    def _():
+        import pyautogui
+        pg = tab('chrome://settings/search', 2)
+        assert pg.evaluate("() => new Promise(r => chrome.settingsPrivate.getPref('search.suggest_enabled', x => r(x.value)))") is True, 'off'
+        pg = tab('chrome://newtab/', 3); pyautogui.hotkey('command' if MAC else 'ctrl', 'l'); time.sleep(1)
+        pyautogui.write('weather in chi', interval=0.15); time.sleep(4); shot('18_suggestions'); pyautogui.press('esc')
+
+    @step('19_store_link')
+    def _():
+        pg = tab('chrome://extensions/', 3); link = pg.locator('#moreExtensions'); assert link.is_visible(); shot('19_extensions')
+        with ctx.expect_page() as opened: link.click()
+        time.sleep(4); assert 'chromewebstore.google.com' in opened.value.url, opened.value.url
+        return opened.value.url
+
+    @step('20_saved_addresses')
+    def _():
+        pg = tab('chrome://settings/autofill', 3); shot('20_autofill')
+        assert pg.locator('#addressesManagerButton').is_visible() and pg.locator('#paymentManagerButton').is_visible()
+        pg.locator('#paymentManagerButton').click(); time.sleep(2); shot('20_payments'); assert pg.url.endswith('/payments'), pg.url
+        pg.go_back(); time.sleep(1); pg.locator('#addressesManagerButton').click(); time.sleep(2); assert pg.url.endswith('/contactInfo'), pg.url
+        kept = pg.evaluate("""async () => { const a = chrome.autofillPrivate;
+          a.saveAddress({fields: [{type: 'NAME_FULL', value: 'Made Up'}, {type: 'ADDRESS_HOME_STREET_ADDRESS', value: '1 Test Street'},
+            {type: 'ADDRESS_HOME_CITY', value: 'Testville'}, {type: 'ADDRESS_HOME_COUNTRY', value: 'US'}]});
+          for (let i = 0; i < 20; i++) { const l = await a.getAddressList(); if (l.length) return l.length; await new Promise(r => setTimeout(r, 250)); } return 0; }""")
+        assert kept == 1, kept
+
+    @step('21_download_limit')
+    def _():
+        import functools, http.server, threading
+        d = tempfile.mkdtemp(); open(os.path.join(d, 'big.bin'), 'wb').write(os.urandom(6_000_000)); open(os.path.join(d, 'index.html'), 'w').write('<title>speed</title>')
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=d))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        s = tab('chrome://settings/performance', 2); s.locator('#slickNetworkLimit').scroll_into_view_if_needed(); shot('21_limit_setting')
+        pg = tab('http://127.0.0.1:%d/' % server.server_port, 1)
+        took = lambda: pg.evaluate("async () => { const t = performance.now(); await (await fetch('big.bin?' + Math.random())).arrayBuffer(); return (performance.now() - t) / 1000; }")
+        free = took(); assert set_pref(s, 'slick.network_limit_mbps', 10); time.sleep(1)
+        limited = took(); assert set_pref(s, 'slick.network_limit_mbps', 0); time.sleep(1); after = took()
+        assert free < 2 and after < 2 and 3.5 < limited < 8, (free, limited, after)  # 6 MB at 10 Mbps is 4.8 s
+        return {'off': free, '10 Mbps': limited, 'off again': after}
+
+    @step('22_protected_video')
+    def _():
+        ask = """() => Promise.race([navigator.requestMediaKeySystemAccess('com.widevine.alpha', [{initDataTypes: ['cenc'],
+          videoCapabilities: [{contentType: 'video/mp4; codecs="avc1.42E01E"'}]}]).then(a => a.createMediaKeys()).then(() => 'plays', String),
+          new Promise(r => setTimeout(() => r('no answer'), 45000))])"""
+        pg = tab('https://example.com/', 2); first = pg.evaluate('() => { window.asked = (%s)(); }' % ask); time.sleep(6); shot('22_what_the_user_sees')
+        c = tab('chrome://components/', 3); before = c.locator('body').inner_text()
+        for _i in range(c.locator('.button-check-update').count()): c.locator('.button-check-update').nth(_i).click()
+        time.sleep(30); shot('22_components'); listed = c.locator('body').inner_text()
+        pg = tab('https://example.com/', 2); return {'before': before[:300], 'after': listed[:400], 'answer': pg.evaluate(ask)}
+
+    @step('23_translate')
+    def _():
+        import pyautogui
+        pg = tab('https://www.lemonde.fr/', 6)
+        pyautogui.rightClick(40, 600); time.sleep(2); shot('23_menu')
+        pyautogui.write('translate', interval=0.05); time.sleep(.5)
+        if 'translate' not in pg.url: pyautogui.press('enter')
+        time.sleep(8); assert 'translate.goo' in pg.url or 'translate.goog' in pg.url, pg.url
+        return pg.url
+
+    @step('24_update_switch_in_about')
+    def _():
+        pg = tab('chrome://settings/privacy', 3); assert pg.locator('#heliumServicesLinkRow').count() == 0; shot('24_privacy')
+        pg = tab('chrome://settings/help', 3); assert pg.locator('#slickUpdates').is_visible()
+
     @step('15_report')
     def _():
         if not MAC:

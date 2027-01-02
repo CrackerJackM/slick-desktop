@@ -31,13 +31,16 @@ its source has to be available to them.
 | `slick-quick-shift-access.patch` | Quick Shift on the start page, one-step Send page, and notices that open what arrived. |
 | `slick-import.patch` | Import shows every browser it finds in one list, including Opera, Opera GX and Safari. |
 | `slick-no-onboarding.patch` | No Helium setup page on first run; Helium's hosted services stay off. |
+| `slick-update.patch`, `update/` | An Install update button in the toolbar, shown only when an update signed with Slick's key has been downloaded and checked. |
+| `slick-everyday.patch` | Search suggestions on, a Chrome Web Store link beside the extensions, saved addresses and cards, Translate page with Google, and the update switch in About. |
+| `network/` | A download speed limit for the whole browser under Performance. |
 | `layer.py` renaming | "Chrome", "Chromium" and "Helium" become "Slick" in the interface; internal pages are `slick://`. |
 | `layer.py` extensions | Extensions install and update straight from the Chrome Web Store. |
+| `layer.py` updates | Updates come from this repository's releases. Chromium's own parts, such as the one for protected video, come from Google. |
 | `layer.py` icons | Slick icon and logo everywhere Helium's was. |
 
 Status: every patch applies cleanly to Helium 0.23.4.1 (Chromium 159.0.8154.112), checked with
-`python3 chromium/slick/devutils/sparse.py check`. **Nothing has been compiled yet**: that needs about
-110 GB of disk.
+`python3 chromium/slick/devutils/sparse.py check`. Full builds run on GitHub, see Cloud builds.
 
 ## Building on a Mac
 
@@ -63,15 +66,12 @@ python3 chromium/slick/devutils/sparse.py check
 
 ## Not done yet
 
-- A first real build, on Mac and on Windows.
-- Windows branding (installer names and ids live in Helium's Windows patches).
-- Slick's own features: task manager with resource limits, a switch for forced dark pages,
-  and sharing between devices.
-- Automatic browser updates. Helium's updater is off in Slick so it can never update itself into Helium.
+- Signing by Apple and a Windows certificate, so both systems warn the first time Slick is opened.
+- Publishing updates. The button works, but no release has been published for it to find.
 
 ## Windows
 
-`chromium/slick/layer.py` also converts a `helium-windows` checkout: install folder (`Redline\Slick`), registry and file association names, Slick's own install ids (so it installs beside Helium), and the installer. `chromium/slick/build-win.ps1 -Work <folder> [-LowPriority]` clones, layers and builds. It has not been run yet. It does not install Visual Studio or other tools, because that can ask for a restart.
+`chromium/slick/layer.py` also converts a `helium-windows` checkout: install folder (`Redline\Slick`), registry and file association names, Slick's own install ids (so it installs beside Helium), and the installer. `chromium/slick/build-win.ps1 -Work <folder> [-LowPriority]` clones, layers and builds. It does not install Visual Studio or other tools, because that can ask for a restart.
 
 ## Cloud builds
 
