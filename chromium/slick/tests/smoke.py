@@ -73,10 +73,21 @@ with sync_playwright() as p:
     @step('03_settings_appearance')
     def _():
         pg = tab('chrome://settings/appearance')
-        for k in ('slick.ntp_background', 'webkit.webprefs.force_dark_mode_enabled', 'slick.memory_limit_mb'):
+        for k in ('slick.ntp_background', 'webkit.webprefs.force_dark_mode_enabled', 'slick.memory_limit_mb', 'slick.tab_size'):
             got = pg.evaluate("k => new Promise(r => chrome.settingsPrivate.getPref(k, x => r(x && x.value)))", k)
             print(k, got)
             assert got is not None, k + ' is missing'
+
+    @step('03b_tab_size_choice')
+    def _():
+        pg = tab('chrome://settings/appearance', 2)
+        pg.locator('#slickTabSize').scroll_into_view_if_needed()
+        assert not pg.locator('#slickTabSizeRestart').is_visible()
+        assert set_pref(pg, 'slick.tab_size', 2); time.sleep(1)
+        assert pg.locator('#slickTabSizeRestart').is_visible(), 'no Restart button'
+        shot('03b_restart_offered')
+        assert set_pref(pg, 'slick.tab_size', 1); time.sleep(1)
+        assert not pg.locator('#slickTabSizeRestart').is_visible()
 
     @step('04_backgrounds')
     def _():
@@ -181,6 +192,17 @@ with sync_playwright() as p:
         assert not after & set(ports), 'still listening after Cancel'
         return {'title': pg.title(), 'left': left, 'listening': ports}
 
+    @step('14b_quick_shift_from_start_page')
+    def _():
+        pg = tab('chrome://newtab/', 4); row = pg.locator('#slickShift')
+        said = row.inner_text(); box = row.bounding_box(); shot('14b_start_page')
+        assert 'Quick Shift' in said, said
+        # Nothing else of the page may sit under it or over it.
+        on_top = pg.evaluate("([x, y]) => { let e = document.elementFromPoint(x, y); while (e && e.shadowRoot) { const d = e.shadowRoot.elementFromPoint(x, y); if (!d || d == e) break; e = d; } return e && (e.closest('#slickShift') ? 'row' : e.tagName + '#' + e.id); }", [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2])
+        assert on_top == 'row', 'covered by ' + on_top
+        row.click(); pg.wait_for_url('**://quick-shift/**', timeout=10000)
+        return {'said': said, 'box': box}
+
     @step('15_report')
     def _():
         if not MAC:
@@ -247,6 +269,58 @@ def _():
     after = use()
     assert after['processes'] < before['processes'], '%s -> %s' % (before, after)
     return {'before': before, 'after': after}
+
+@step('16_tab_sizes_and_wheel')
+def _():
+    # The size is read at startup, so each one gets its own browser. Two of them also get their own Wrap.
+    heights = []
+    for size, color in ((0, None), (1, 0xFF1A73E8 - 2**32), (2, 0xFF2E8B57 - 2**32)):
+        home = tempfile.mkdtemp(prefix='slick-tabs-'); os.mkdir(os.path.join(home, 'Default'))
+        json.dump({'slick': {'tab_size': size}}, open(os.path.join(home, 'Local State'), 'w'))
+        if color:
+            json.dump({'browser': {'theme': {'user_color2': color, 'color_variant2': 1}},
+                       'extensions': {'theme': {'id': 'user_color_theme_id'}}}, open(os.path.join(home, 'Default', 'Preferences'), 'w'))
+        q = subprocess.Popen([exe, '--remote-debugging-port=9335', '--user-data-dir=' + home, '--window-size=1200,800', '--window-position=0,0',
+                              '--no-first-run', '--no-default-browser-check', 'chrome://newtab', 'chrome://newtab', 'https://example.com'])
+        try:
+            time.sleep(12)
+            with sync_playwright() as p:
+                b = p.chromium.connect_over_cdp('http://127.0.0.1:9335')
+                pg = next(x for x in b.contexts[0].pages if 'example.com' in x.url)
+                heights.append(pg.evaluate('outerHeight - innerHeight')); b.close()
+            shot('16_tabs_%d' % size)
+        finally:
+            q.terminate(); q.wait(30)
+    assert heights[0] < heights[1] < heights[2], heights
+    return heights
+
+@step('17_import')
+def _():
+    home = tempfile.mkdtemp(prefix='slick-home-'); data = tempfile.mkdtemp(prefix='slick-import-')
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'made_up_browsers.py'), home], check=True)
+    q = subprocess.Popen([exe, '--remote-debugging-port=9336', '--user-data-dir=' + data, '--use-mock-keychain', '--window-size=1200,900',
+                          '--window-position=0,0', '--no-first-run', '--no-default-browser-check'],
+                         env={**os.environ, **({'CFFIXED_USER_HOME': home, 'HOME': home} if MAC else {})})
+    try:
+        time.sleep(10)
+        with sync_playwright() as p:
+            b = p.chromium.connect_over_cdp('http://127.0.0.1:9336')
+            pg = b.contexts[0].new_page(); pg.emulate_media(color_scheme='null')
+            pg.goto('chrome://settings/importData'); time.sleep(4); shot('17_import_choices')
+            names = pg.locator('#browserSelect cr-radio-button').evaluate_all('l => l.map(r => r.label)')
+            print('import offers', names)
+            for want in ('Google Chrome - Made up', 'Brave - Person 1', 'Microsoft Edge', 'Opera', 'Opera GX', 'Vivaldi', 'Firefox') + (('Safari',) if MAC else ()):
+                assert any(n == want or (want in n and 'Opera' not in want) for n in names), '%s is not offered: %s' % (want, names)
+            assert not any('Explorer' in n for n in names), names
+            pg.locator('#browserSelect cr-radio-button').nth(names.index('Opera GX')).click(); time.sleep(1)
+            pg.locator('settings-import-data-dialog #import').click()
+            pg.locator('settings-import-data-dialog #done').wait_for(state='visible', timeout=30000); shot('17_imported')
+            pg.goto('chrome://bookmarks/'); time.sleep(8)
+            tree = pg.evaluate("() => new Promise(r => chrome.bookmarks.getTree(t => r(JSON.stringify(t))))"); b.close()
+        assert 'OperaGX Default bookmark' in tree or 'Opera GX Stable Default bookmark' in tree, tree[:600]
+        return names
+    finally:
+        q.terminate(); q.wait(30)
 
 json.dump(results, open(os.path.join(out, 'results.json'), 'w'), indent=1)
 print(json.dumps(results, indent=1))

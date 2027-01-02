@@ -27,6 +27,9 @@ its source has to be available to them.
 | `slick-color-scheme.patch` | Redline suite palette: near-black cool greys, one red accent (`#E11D2E`). |
 | `slick-dark-default.patch` | Dark is the default. Light and "match device" remain under Appearance. |
 | `slick-rounded-ui.patch` | Pill address bar, pill chips, round toolbar buttons, rounder tabs and panels. |
+| `slick-tabs.patch` | Slightly bigger tabs, a Tab size choice under Appearance, and the wheel on new tabs in the color of the current Wrap. |
+| `slick-quick-shift-access.patch` | Quick Shift on the start page, one-step Send page, and notices that open what arrived. |
+| `slick-import.patch` | Import shows every browser it finds in one list, including Opera, Opera GX and Safari. |
 | `slick-no-onboarding.patch` | No Helium setup page on first run; Helium's hosted services stay off. |
 | `layer.py` renaming | "Chrome", "Chromium" and "Helium" become "Slick" in the interface; internal pages are `slick://`. |
 | `layer.py` extensions | Extensions install and update straight from the Chrome Web Store. |

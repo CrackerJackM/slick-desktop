@@ -1,0 +1,359 @@
+--- a/chrome/app/settings_strings.grdp
++++ b/chrome/app/settings_strings.grdp
+@@ -348,6 +348,18 @@
+     <message name="IDS_SETTINGS_SHOW_ZOOM_INDICATOR" desc="Label for the checkbox which shows the current page zoom percentage in the address bar.">
+       Show the zoom indicator in the address bar
+     </message>
++    <message name="IDS_SETTINGS_SLICK_TAB_SIZE" desc="Label for the dropdown that picks how big tabs are.">
++      Tab size
++    </message>
++    <message name="IDS_SETTINGS_SLICK_TAB_SIZE_SMALL" desc="Option in the tab size dropdown.">
++      Small
++    </message>
++    <message name="IDS_SETTINGS_SLICK_TAB_SIZE_MEDIUM" desc="Option in the tab size dropdown.">
++      Medium
++    </message>
++    <message name="IDS_SETTINGS_SLICK_TAB_SIZE_LARGE" desc="Option in the tab size dropdown.">
++      Large
++    </message>
+     <message name="IDS_SETTINGS_SLICK_NTP_BACKGROUND" desc="Label for the dropdown that picks a built-in new tab page background.">
+       New tab page background (dark mode)
+     </message>
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -726,6 +726,8 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+   (*s_allowlist)[::prefs::kAccessibilityImageLabelsEnabled] =
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)[::prefs::kHeliumUiDensity] = settings_api::PrefType::kNumber;
++  // Slick: tab size on the Appearance page.
++  (*s_allowlist)[::prefs::kSlickTabSize] = settings_api::PrefType::kNumber;
+   (*s_allowlist)[::prefs::kAccessibilityCaptionsTextSize] =
+       settings_api::PrefType::kString;
+   (*s_allowlist)[::prefs::kAccessibilityCaptionsTextFont] =
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+@@ -4,6 +4,8 @@
+ 
+ import {html} from '//resources/lit/v3_0/lit.rollup.js';
+ 
++import {RestartType} from '../relaunch_mixin_lit.js';
++
+ import type {SettingsAppearancePageElement} from './appearance_page.js';
+ 
+ export function getHtml(this: SettingsAppearancePageElement) {
+@@ -75,7 +77,24 @@ export function getHtml(this: SettingsAppearancePageElement) {
+         label="$i18n{nativeFrameMaterials}"
+         sub-label="$i18n{nativeFrameMaterialsDescription}">
+     </settings-toggle-button>
+-    <div class="cr-row">
++    <div class="cr-row hr">
++      <div class="flex cr-padded-text" aria-hidden="true">
++        $i18n{slickTabSize}
++      </div>
++      ${this.slickTabSizePref_ &&
++          this.slickTabSizePref_.value !== this.slickTabSizeAtStartup_ ? html`
++        <cr-button id="slickTabSizeRestart"
++            @click="${this.onSlickRestartClick_}">
++          $i18n{restart}
++        </cr-button>
++      ` : ''}
++      <settings-dropdown-menu id="slickTabSize"
++          label="$i18n{slickTabSize}"
++          pref-key="slick.tab_size"
++          .menuOptions="${this.slickTabSizeOptions_}">
++      </settings-dropdown-menu>
++    </div>
++    <div class="cr-row hr">
+       <div class="flex cr-padded-text" aria-hidden="true">
+         $i18n{slickNtpBackground}
+       </div>
+@@ -263,5 +282,9 @@ ${this.showManagedThemeDialog_ ? html`
+       body="$i18n{themeManagedDialogBody}">
+   </managed-dialog>
+ ` : ''}
++${this.shouldShowRelaunchDialog ? html`
++  <relaunch-confirmation-dialog .restartType="${RestartType.RESTART}"
++      @close="${this.onRelaunchDialogClose}"></relaunch-confirmation-dialog>
++` : ''}
+ <!--_html_template_end_-->`;
+ }
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page.ts
+@@ -9,6 +9,7 @@ import '../controls/controlled_radio_button.js';
+ import '/shared/settings/controls/extension_controlled_indicator.js';
+ import '../controls/settings_radio_group.js';
+ import '../controls/settings_toggle_button.js';
++import '../relaunch_confirmation_dialog.js';
+ import '../settings_page/settings_section.js';
+ import './home_url_input.js';
+ import '../controls/settings_dropdown_menu.js';
+@@ -30,7 +31,7 @@ import type {MetricsBrowserProxy} from '../metrics_browser_proxy.js';
+ import {MetricsBrowserProxyImpl} from '../metrics_browser_proxy.js';
+ import {pageVisibility} from '../page_visibility.js';
+ import type {AppearancePageVisibility} from '../page_visibility.js';
+-import {RelaunchMixinLit} from '../relaunch_mixin_lit.js';
++import {RelaunchMixinLit, RestartType} from '../relaunch_mixin_lit.js';
+ import {routes} from '../route.js';
+ import {Router} from '../router.js';
+ import {SettingsViewMixinLit} from '../settings_page/settings_view_mixin_lit.js';
+@@ -183,6 +184,8 @@ export class SettingsAppearancePageElement extends
+       tabStripUnificationEnabled_: {type: Boolean},
+       sidePanelAlignmentOptions_: {type: Array},
+       slickNtpBackgroundOptions_: {type: Array},
++      slickTabSizeOptions_: {type: Array},
++      slickTabSizePref_: {type: Object},
+       configurableSidePanels_: {type: Array},
+     };
+   }
+@@ -278,6 +281,18 @@ export class SettingsAppearancePageElement extends
+     {value: 2, name: loadTimeData.getString('bookmarksBarAlwaysHide')},
+   ];
+ 
++  // Slick: values match GetSlickTabSize() in layout_constants.h. It is read
++  // once, when the browser starts.
++  protected accessor slickTabSizeOptions_: DropdownMenuOptionList = [
++    {value: 0, name: loadTimeData.getString('slickTabSizeSmall')},
++    {value: 1, name: loadTimeData.getString('slickTabSizeMedium')},
++    {value: 2, name: loadTimeData.getString('slickTabSizeLarge')},
++  ];
++  protected accessor slickTabSizePref_:
++      chrome.settingsPrivate.PrefObject<number>|undefined = undefined;
++  protected slickTabSizeAtStartup_: number =
++      loadTimeData.getInteger('slickTabSizeAtStartup');
++
+   // Slick: values match the slick.ntp_background pref.
+   protected accessor slickNtpBackgroundOptions_: DropdownMenuOptionList = [
+     {value: 0, name: loadTimeData.getString('slickNtpBackgroundNone')},
+@@ -361,6 +376,7 @@ export class SettingsAppearancePageElement extends
+       'homepage_is_newtabpage': 'homepageIsNewTabPagePref_',
+       'side_panel.alignment_overrides': 'sidePanelAlignmentOverridesPref_',
+       'side_panel.is_right_aligned': 'sidePanelIsRightAlignedPref_',
++      'slick.tab_size': 'slickTabSizePref_',
+       'toolbar.pinned_actions': 'pinnedActionsPref_',
+       'webkit.webprefs.default_font_size': 'defaultFontSizePref_',
+     });
+@@ -720,6 +736,11 @@ export class SettingsAppearancePageElement extends
+   }
+ 
+ 
++  protected onSlickRestartClick_(e: Event) {
++    e.stopPropagation();
++    this.performRestart(RestartType.RESTART);
++  }
++
+   protected onManagedDialogClose_() {
+     this.showManagedThemeDialog_ = false;
+   }
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -98,6 +98,7 @@ void RegisterBrowserPrefs(PrefRegistrySimple* registry) {
+   registry->RegisterBooleanPref(prefs::kHeliumDefaultBrowserRejected, false);
+   registry->RegisterIntegerPref(prefs::kHeliumUiDensity,
+                                 std::to_underlying(HeliumUiDensity::kDefault));
++  registry->RegisterIntegerPref(prefs::kSlickTabSize, 1);
+ 
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC)
+   registry->RegisterTimePref(prefs::kPdfInfoBarLastShown, base::Time());
+--- a/chrome/browser/ui/layout_constants.cc
++++ b/chrome/browser/ui/layout_constants.cc
+@@ -36,6 +36,28 @@ HeliumUiDensity GetHeliumUiDensity() {
+   return density;
+ }
+ 
++int GetSlickTabSize() {
++  // Read once, like the density.
++  static const int size = [] {
++    PrefService* local_state =
++        g_browser_process ? g_browser_process->local_state() : nullptr;
++    const int picked =
++        local_state ? local_state->GetInteger(prefs::kSlickTabSize) : 1;
++    return picked < 0 || picked > 2 ? 1 : picked;
++  }();
++  return size;
++}
++
++int GetSlickTabExtraHeight() {
++  constexpr int kExtra[] = {0, 4, 10};
++  return kExtra[GetSlickTabSize()];
++}
++
++int GetSlickTabExtraWidth() {
++  constexpr int kExtra[] = {0, 16, 40};
++  return kExtra[GetSlickTabSize()];
++}
++
+ int GetLayoutConstant(LayoutConstant constant) {
+   const bool touch_ui = ui::TouchUiController::Get()->touch_ui();
+   const bool spacious = IsSpaciousUiDensity();
+@@ -143,7 +165,8 @@ int GetLayoutConstant(LayoutConstant constant) {
+       // The visible part of the tab matches the location bar height.
+       return GetLayoutConstant(LayoutConstant::kLocationBarHeight) +
+              GetLayoutConstant(LayoutConstant::kTabStripPadding) +
+-             GetLayoutConstant(LayoutConstant::kTabstripToolbarOverlap);
++             GetLayoutConstant(LayoutConstant::kTabstripToolbarOverlap) +
++             GetSlickTabExtraHeight();
+     case LayoutConstant::kTabStripHeight:
+       return GetLayoutConstant(LayoutConstant::kTabHeight) +
+              GetLayoutConstant(LayoutConstant::kTabStripPadding);
+@@ -196,8 +219,9 @@ int GetLayoutConstant(LayoutConstant constant) {
+       return 14;  // Slick: rounder panels and vertical tabs.
+     case LayoutConstant::kVerticalTabHeight:
+       // Spacious density matches the height of horizontal tabs.
+-      return spacious ? GetLayoutConstant(LayoutConstant::kLocationBarHeight)
+-                      : 30;
++      return (spacious ? GetLayoutConstant(LayoutConstant::kLocationBarHeight)
++                       : 30) +
++             GetSlickTabExtraHeight();
+     case LayoutConstant::kVerticalTabPinnedHeight:
+       // Pinned tabs are square.
+       return GetLayoutConstant(LayoutConstant::kVerticalTabMinWidth);
+--- a/chrome/browser/ui/layout_constants.h
++++ b/chrome/browser/ui/layout_constants.h
+@@ -395,6 +395,14 @@ inline bool IsSpaciousUiDensity() {
+   return GetHeliumUiDensity() == HeliumUiDensity::kSpacious;
+ }
+ 
++// Slick: the tab size picked in Settings > Appearance when the browser started.
++// Stored in prefs::kSlickTabSize, keep in sync with slickTabSizeOptions_ in
++// appearance_page.ts. 0 small, 1 medium, 2 large.
++int GetSlickTabSize();
++// What that adds to the height and width of a tab.
++int GetSlickTabExtraHeight();
++int GetSlickTabExtraWidth();
++
+ int GetLayoutConstant(LayoutConstant constant);
+ 
+ gfx::Insets GetLayoutInsets(LayoutInset inset);
+--- a/chrome/browser/ui/tabs/tab_style.cc
++++ b/chrome/browser/ui/tabs/tab_style.cc
+@@ -63,7 +63,7 @@ int TabStyle::GetStandardWidth(const bool is_split) const {
+   } else {
+     // The full width includes two extensions widths.
+     const int width = IsSpaciousUiDensity() ? kSpaciousTabWidth : kTabWidth;
+-    return width + 2 * GetBottomExtensionWidth();
++    return width + GetSlickTabExtraWidth() + 2 * GetBottomExtensionWidth();
+   }
+ }
+ 
+--- a/chrome/browser/ui/views/tabs/tab/tab_icon.cc
++++ b/chrome/browser/ui/views/tabs/tab/tab_icon.cc
+@@ -4,6 +4,9 @@
+ 
+ #include "chrome/browser/ui/views/tabs/tab/tab_icon.h"
+ 
++#include <optional>
++#include <utility>
++
+ #include "base/check.h"
+ #include "base/i18n/rtl.h"
+ #include "base/memory/raw_ptr.h"
+@@ -23,20 +26,24 @@
+ #include "chrome/browser/ui/tabs/tab_favicon_theming.h"
+ #include "chrome/browser/ui/user_education/browser_user_education_interface.h"
+ #include "chrome/browser/ui/views/dotted_icon.h"
++#include "chrome/common/webui_url_constants.h"
+ #include "components/feature_engagement/public/feature_constants.h"
+ #include "components/grit/components_scaled_resources.h"
+ #include "components/performance_manager/public/user_tuning/prefs.h"
+ #include "components/prefs/pref_service.h"
++#include "content/public/common/url_constants.h"
+ #include "third_party/skia/include/effects/SkColorMatrix.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/base/resource/resource_bundle.h"
+ #include "ui/base/theme_provider.h"
++#include "ui/color/color_id.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/compositor/layer.h"
+ #include "ui/gfx/animation/animation_delegate.h"
+ #include "ui/gfx/animation/linear_animation.h"
+ #include "ui/gfx/animation/tween.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/color_utils.h"
+ #include "ui/gfx/favicon_size.h"
+ #include "ui/gfx/image/image_skia_operations.h"
+ #include "ui/gfx/paint_throbber.h"
+@@ -157,7 +164,16 @@ void TabIcon::SetData(const tabs::TabData& data, bool can_paint_to_layer) {
+   can_paint_to_layer_ = can_paint_to_layer;
+   inhibit_loading_animation_ = data.should_hide_throbber;
+   is_monochrome_favicon_ = data.is_monochrome_favicon;
++  const bool is_wheel =
++      data.last_committed_url.SchemeIs(content::kChromeUIScheme) &&
++      (data.last_committed_url.host() == chrome::kChromeUINewTabHost ||
++       data.last_committed_url.host() == chrome::kChromeUINewTabPageHost);
++  const bool wheel_changed =
++      std::exchange(is_slick_wheel_, is_wheel) != is_wheel;
+   SetIcon(data.favicon, data.should_themify_favicon);
++  if (wheel_changed) {
++    UpdateThemedFavicon();
++  }
+   SetNetworkState(data.network_state);
+   SetCrashed(data.is_crashed);
+   SetDiscarded(data.should_dim_favicon);
+@@ -564,7 +580,21 @@ void TabIcon::UpdateThemedFavicon() {
+     return;
+   }
+ 
+-  if (!GetNonDefaultFavicon() || should_themify_favicon_) {
++  if (is_slick_wheel_ && GetNonDefaultFavicon()) {
++    // The picture's shades are in how solid each part is, so that any color
++    // works. It must stand out on both the tab in front and the others.
++    const ui::ColorProvider* colors = GetColorProvider();
++    SkColor color = colors->GetColor(ui::kColorSysPrimary);
++    for (ui::ColorId behind : {kColorTabBackgroundInactiveFrameActive,
++                               kColorTabBackgroundActiveFrameActive}) {
++      color = color_utils::BlendForMinContrast(
++                  color, colors->GetColor(behind), std::nullopt,
++                  color_utils::kMinimumVisibleContrastRatio)
++                  .color;
++    }
++    themed_favicon_ = gfx::ImageSkiaOperations::CreateColorMask(
++        favicon_.Rasterize(colors), color);
++  } else if (!GetNonDefaultFavicon() || should_themify_favicon_) {
+     themed_favicon_ = tabs::ThemeFaviconForTab(
+         favicon_.Rasterize(GetColorProvider()), *GetColorProvider());
+   } else if (is_monochrome_favicon_) {
+--- a/chrome/browser/ui/views/tabs/tab/tab_icon.h
++++ b/chrome/browser/ui/views/tabs/tab/tab_icon.h
+@@ -156,6 +156,8 @@ class TabIcon : public views::View, public views::AnimationDelegateViews {
+ 
+   ui::ImageModel favicon_;
+   bool should_themify_favicon_ = false;
++  // Slick: the new tab page, whose wheel takes the color of the Wrap.
++  bool is_slick_wheel_ = false;
+   tabs::TabNetworkState network_state_ = tabs::TabNetworkState::kNone;
+   bool crashed_ = false;
+   int attention_types_ = 0;  // Bitmask of AttentionType.
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -332,6 +332,7 @@ void AddA11yStrings(content::WebUIDataSource* html_source) {
+ #if !BUILDFLAG(IS_CHROMEOS)
+   html_source->AddInteger("uiDensityAtStartup",
+                           std::to_underlying(GetHeliumUiDensity()));
++  html_source->AddInteger("slickTabSizeAtStartup", GetSlickTabSize());
+ #endif
+ 
+   AddAxAnnotationsSectionStrings(html_source);
+@@ -601,6 +602,10 @@ void AddAppearanceStrings(content::WebUIDataSource* html_source,
+       {"openNewTabNextToActive", IDS_SETTINGS_NEW_TAB_NEXT_TO_ACTIVE_BUTTON},
+       {"cycleTabsInMRUOrder", IDS_SETTINGS_CYCLE_TABS_IN_MRU_ORDER},
+       {"roundedFrame", IDS_SETTINGS_ROUNDED_FRAME},
++      {"slickTabSize", IDS_SETTINGS_SLICK_TAB_SIZE},
++      {"slickTabSizeSmall", IDS_SETTINGS_SLICK_TAB_SIZE_SMALL},
++      {"slickTabSizeMedium", IDS_SETTINGS_SLICK_TAB_SIZE_MEDIUM},
++      {"slickTabSizeLarge", IDS_SETTINGS_SLICK_TAB_SIZE_LARGE},
+       {"slickNtpBackground", IDS_SETTINGS_SLICK_NTP_BACKGROUND},
+       {"slickNtpBackgroundNone", IDS_SETTINGS_SLICK_NTP_BACKGROUND_NONE},
+       {"slickNtpBackgroundCarbon", IDS_SETTINGS_SLICK_NTP_BACKGROUND_CARBON},
+--- a/chrome/common/pref_names.h
++++ b/chrome/common/pref_names.h
+@@ -738,6 +738,10 @@ inline constexpr char kHeliumDefaultBrowserRejected[] =
+ // browser UI. Changes apply after a relaunch.
+ inline constexpr char kHeliumUiDensity[] = "helium.browser.ui_density";
+ 
++// Slick: local state pref with the size of tabs. 0 small, 1 medium, 2 large.
++// Changes apply after a relaunch.
++inline constexpr char kSlickTabSize[] = "slick.tab_size";
++
+ // base::Time containing time at which the default browser infobar was last
+ // dismissed by the user.
+ inline constexpr char kDefaultBrowserInfobarLastDeclinedTime[] =

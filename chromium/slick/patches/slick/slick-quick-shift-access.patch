@@ -1,0 +1,279 @@
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -1972,6 +1972,12 @@ are declared in tools/grit/grit_args.gni.
+         <message name="IDS_SLICK_SEND_LINK" desc="The menu item that opens a list of the user's devices to send the link to">
+           Send link to
+         </message>
++        <message name="IDS_SLICK_SEND_LINK_ONE" desc="The menu item that sends the link to the user's only other device">
++          Send link to <ph name="DEVICE">$1<ex>Jack's iPhone</ex></ph>
++        </message>
++        <message name="IDS_SLICK_SEND_PAGE_ONE" desc="The menu item that sends the page's address to the user's only other device">
++          Send page to <ph name="DEVICE">$1<ex>Jack's iPhone</ex></ph>
++        </message>
+         <message name="IDS_SLICK_SEND_PAGE" desc="The menu item that opens a list of the user's devices to send the page's address to">
+           Send page to
+         </message>
+@@ -2029,6 +2035,12 @@ are declared in tools/grit/grit_args.gni.
+         <message name="IDS_SLICK_SEND_LINK" desc="In Title Case: The menu item that opens a list of the user's devices to send the link to">
+           Send Link To
+         </message>
++        <message name="IDS_SLICK_SEND_LINK_ONE" desc="In Title Case: The menu item that sends the link to the user's only other device">
++          Send Link To <ph name="DEVICE">$1<ex>Jack's iPhone</ex></ph>
++        </message>
++        <message name="IDS_SLICK_SEND_PAGE_ONE" desc="In Title Case: The menu item that sends the page's address to the user's only other device">
++          Send Page To <ph name="DEVICE">$1<ex>Jack's iPhone</ex></ph>
++        </message>
+         <message name="IDS_SLICK_SEND_PAGE" desc="In Title Case: The menu item that opens a list of the user's devices to send the page's address to">
+           Send Page To
+         </message>
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -2107,9 +2107,8 @@ void RenderViewContextMenu::AppendLinkItems() {
+       flow_link_menu_ =
+           slick::flow::FlowSendMenu::MaybeCreate(params_.link_url, "link");
+       if (flow_link_menu_) {
+-        menu_model_.AddSubMenuWithStringId(IDC_SLICK_FLOW_SEND_LINK,
+-                                           IDS_SLICK_SEND_LINK,
+-                                           flow_link_menu_->model());
++        flow_link_menu_->AddTo(&menu_model_, IDC_SLICK_FLOW_SEND_LINK,
++                               IDS_SLICK_SEND_LINK, IDS_SLICK_SEND_LINK_ONE);
+       }
+     }
+ #endif
+@@ -2708,9 +2707,8 @@ void RenderViewContextMenu::AppendPageItems() {
+     flow_page_menu_ =
+         slick::flow::FlowSendMenu::MaybeCreate(params_.page_url, "tab");
+     if (flow_page_menu_) {
+-      menu_model_.AddSubMenuWithStringId(IDC_SLICK_FLOW_SEND_PAGE,
+-                                         IDS_SLICK_SEND_PAGE,
+-                                         flow_page_menu_->model());
++      flow_page_menu_->AddTo(&menu_model_, IDC_SLICK_FLOW_SEND_PAGE,
++                             IDS_SLICK_SEND_PAGE, IDS_SLICK_SEND_PAGE_ONE);
+     }
+ 
+     // Translate to language
+@@ -2741,9 +2739,8 @@ void RenderViewContextMenu::AppendPageItems() {
+   flow_page_menu_ =
+       slick::flow::FlowSendMenu::MaybeCreate(params_.page_url, "tab");
+   if (flow_page_menu_) {
+-    menu_model_.AddSubMenuWithStringId(IDC_SLICK_FLOW_SEND_PAGE,
+-                                       IDS_SLICK_SEND_PAGE,
+-                                       flow_page_menu_->model());
++    flow_page_menu_->AddTo(&menu_model_, IDC_SLICK_FLOW_SEND_PAGE,
++                           IDS_SLICK_SEND_PAGE, IDS_SLICK_SEND_PAGE_ONE);
+   }
+   AppendLiveCaptionItem();
+ 
+@@ -4316,6 +4313,18 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+       ExecPrint();
+       break;
+ 
++    // Slick: with one linked device the item itself sends.
++    case IDC_SLICK_FLOW_SEND_LINK:
++      if (flow_link_menu_) {
++        flow_link_menu_->SendToFirst();
++      }
++      break;
++    case IDC_SLICK_FLOW_SEND_PAGE:
++      if (flow_page_menu_) {
++        flow_page_menu_->SendToFirst();
++      }
++      break;
++
+     case IDC_ROUTE_MEDIA:
+       ExecRouteMedia();
+       break;
+--- a/chrome/browser/resources/new_tab_page/app.css
++++ b/chrome/browser/resources/new_tab_page/app.css
+@@ -624,3 +624,51 @@ ntp-lens-upload-dialog {
+     background-color: transparent;
+   }
+ }
++
++/* Slick: Quick Shift, at the top of the page. */
++#slickShift {
++  align-items: center;
++  background: color-mix(in srgb, var(--color-new-tab-page-background) 72%, transparent);
++  border: 1px solid color-mix(in srgb, var(--color-new-tab-page-primary-foreground) 18%, transparent);
++  border-radius: 20px;
++  box-sizing: border-box;
++  color: var(--color-new-tab-page-primary-foreground);
++  display: flex;
++  font-size: 13px;
++  gap: 8px;
++  height: 40px;
++  left: 50%;
++  max-width: min(440px, calc(100vw - 240px));
++  padding: 0 16px;
++  position: absolute;
++  text-decoration: none;
++  top: 16px;
++  transform: translateX(-50%);
++  white-space: nowrap;
++  z-index: 1;
++}
++
++#slickShift:hover {
++  background: var(--color-new-tab-page-background);
++}
++
++#slickShift:focus-visible {
++  outline: 2px solid var(--cr-focus-outline-color);
++  outline-offset: 2px;
++}
++
++#slickShift b {
++  font-weight: 600;
++}
++
++#slickShift span {
++  opacity: 0.75;
++  overflow: hidden;
++  text-overflow: ellipsis;
++}
++
++#slickShift[news] span {
++  color: #e11d2e;
++  font-weight: 600;
++  opacity: 1;
++}
+--- a/chrome/browser/resources/new_tab_page/app.ts
++++ b/chrome/browser/resources/new_tab_page/app.ts
+@@ -535,6 +535,25 @@ export class AppElement extends AppElementBase {
+ 
+   override connectedCallback() {
+     super.connectedCallback();
++    // Slick: Quick Shift, one click away.
++    if (!this.shadowRoot.querySelector('#slickShift')) {
++      const shift = document.createElement('a');
++      shift.id = 'slickShift';
++      shift.href = 'chrome://quick-shift/';
++      const name = document.createElement('b');
++      name.textContent = loadTimeData.getString('slickShift');
++      shift.append(name);
++      const devices = loadTimeData.getString('slickShiftDevices');
++      const note = loadTimeData.getBoolean('slickShiftNews') ?
++          'Something new' :
++          devices || 'Send things between your devices';
++      const more = document.createElement('span');
++      more.textContent = note;
++      shift.append(more);
++      shift.toggleAttribute(
++          'news', loadTimeData.getBoolean('slickShiftNews'));
++      this.shadowRoot.append(shift);
++    }
+     // Slick: built-in background picked in Settings > Appearance.
+     const slickBackground = loadTimeData.getInteger('slickBackground');
+     if (slickBackground > 0) {
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -48,6 +48,8 @@
+ #include "chrome/browser/profiles/profile_window.h"
+ #include "chrome/browser/sessions/tab_restore_service_factory.h"
+ #include "chrome/browser/slick/account/account_id.h"
++#include "chrome/browser/slick/flow/flow_menu.h"
++#include "chrome/browser/slick/flow/flow_service.h"
+ #include "chrome/browser/slick/flow/flow_ui.h"
+ #include "chrome/browser/slick/report/report_ui.h"
+ #include "chrome/browser/slick/slick_reader_view.h"
+@@ -1677,7 +1679,19 @@ void BrowserCommandController::HandleCommandWithDisposition(
+       break;
+     }
+ 
++    // Slick: chosen in the main menu, which has this as an item of its own only
++    // while there is one device to send to.
++    case IDC_SLICK_FLOW_SEND_PAGE:
++      if (tabs::TabInterface* const tab = browser_->GetActiveTabInterface()) {
++        if (auto menu = slick::flow::FlowSendMenu::MaybeCreate(
++                tab->GetContents()->GetLastCommittedURL(), "tab")) {
++          menu->SendToFirst();
++        }
++      }
++      break;
++
+     case IDC_SLICK_FLOW:
++      slick::flow::FlowService::GetInstance()->OnSeen();
+       ShowSingletonTab(browser_->GetProfile()->GetOriginalProfile(),
+                        GURL(slick::flow::kFlowUrl));
+       break;
+@@ -2074,6 +2088,7 @@ void BrowserCommandController::InitCommandState() {
+   command_updater_->UpdateCommandEnabled(IDC_SAVE_AND_SHARE_MENU, true);
+   command_updater_->UpdateCommandEnabled(IDC_SHOW_READING_MODE_KEYBOARD, true);
+   command_updater_->UpdateCommandEnabled(IDC_SLICK_REPORT, true);
++  command_updater_->UpdateCommandEnabled(IDC_SLICK_FLOW_SEND_PAGE, true);
+   command_updater_->UpdateCommandEnabled(
+       IDC_SLICK_FLOW, !browser_->GetProfile()->IsGuestSession());
+   command_updater_->UpdateCommandEnabled(
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -52,6 +52,7 @@
+ #include "chrome/browser/signin/identity_manager_factory.h"
+ #include "chrome/browser/signin/signin_ui_util.h"
+ #include "chrome/browser/signin/signin_util.h"
++#include "chrome/browser/slick/flow/flow_menu.h"
+ #include "chrome/browser/slick/report/report_ui.h"
+ #include "chrome/browser/sync/sync_service_factory.h"
+ #include "chrome/browser/sync/sync_ui_util.h"
+@@ -2000,6 +2001,15 @@ void AppMenuModel::Build() {
+                                    features::IsRoundedIconsEnabled()
+                                        ? vector_icons::kDevicesIcon
+                                        : vector_icons::kDevicesOldIcon);
++  // Slick: one step to send the page in front.
++  if (tabs::TabInterface* const tab = browser_->GetActiveTabInterface()) {
++    slick_send_menu_ = slick::flow::FlowSendMenu::MaybeCreate(
++        tab->GetContents()->GetLastCommittedURL(), "tab");
++    if (slick_send_menu_) {
++      slick_send_menu_->AddTo(this, IDC_SLICK_FLOW_SEND_PAGE,
++                              IDS_SLICK_SEND_PAGE, IDS_SLICK_SEND_PAGE_ONE);
++    }
++  }
+   AddItemWithStringIdAndVectorIcon(
+       this, IDC_SHOW_PASSWORD_MANAGER, IDS_VIEW_PASSWORDS,
+       features::IsRoundedIconsEnabled()
+--- a/chrome/browser/ui/toolbar/app_menu_model.h
++++ b/chrome/browser/ui/toolbar/app_menu_model.h
+@@ -20,6 +20,10 @@
+ #include "ui/base/models/button_menu_item_model.h"
+ #include "ui/menus/simple_menu_model.h"
+ 
++namespace slick::flow {
++class FlowSendMenu;
++}  // namespace slick::flow
++
+ class AppMenuIconController;
+ class BookmarkSubMenuModel;
+ class BrowserWindowInterface;
+@@ -429,6 +433,9 @@ class AppMenuModel : public ui::SimpleMenuModel,
+   // Bookmark submenu.
+   std::unique_ptr<BookmarkSubMenuModel> bookmark_sub_menu_model_;
+ 
++  // Slick: the linked devices, for the page in front.
++  std::unique_ptr<slick::flow::FlowSendMenu> slick_send_menu_;
++
+   // Other submenus.
+   std::vector<std::unique_ptr<ui::SimpleMenuModel>> sub_menus_;
+ 
+--- a/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
++++ b/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
+@@ -18,6 +18,7 @@
+ #include "build/build_config.h"
+ #include "chrome/browser/new_tab_page/prefs/ntp_pref_names.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/slick/flow/flow_service.h"
+ #include "chrome/browser/search/background/ntp_custom_background_service.h"
+ #include "chrome/browser/search/background/ntp_custom_background_service_factory.h"
+ #include "chrome/browser/search_engines/template_url_service_factory.h"
+@@ -101,6 +102,13 @@ content::WebUIDataSource* CreateAndAddNewTabPageUiHtmlSource(
+ 
+   source->AddResourcePaths(kNewTabSharedResources);
+ 
++  // Slick: the way to Quick Shift, with the devices it reaches.
++  source->AddString("slickShift", "Quick Shift");
++  source->AddString("slickShiftDevices",
++                    slick::flow::FlowService::GetInstance()->DeviceNames());
++  source->AddBoolean("slickShiftNews",
++                     slick::flow::FlowService::GetInstance()->has_news());
++
+   // Slick: built-in background picked in Settings > Appearance.
+   source->AddInteger("slickBackground", profile->GetPrefs()->GetInteger(
+                                             prefs::kSlickNtpBackground));

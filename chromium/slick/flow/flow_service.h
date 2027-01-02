@@ -38,6 +38,8 @@ class FlowService : public FlowAccount::Delegate {
   class Observer : public base::CheckedObserver {
    public:
     virtual void OnFlowChanged(const base::DictValue& state) = 0;
+    // Whether the person has it in front of them.
+    virtual bool IsSeen() const = 0;
   };
   struct Device {
     std::string id;
@@ -58,6 +60,11 @@ class FlowService : public FlowAccount::Delegate {
 
   const base::DictValue& state() const { return state_; }
   std::vector<Device> devices() const;
+  // For the start page: the devices in a line, and whether something has come
+  // that the Flow page hasn't shown yet.
+  std::string DeviceNames() const;
+  bool has_news() const { return has_news_; }
+  void OnSeen() { has_news_ = false; }
 
   void StartLinking();
   void CancelLinking();
@@ -102,11 +109,17 @@ class FlowService : public FlowAccount::Delegate {
   void OnRelay(std::string device, std::string file, Bytes envelope);
   // Runs on Flow's thread, or later if it hasn't started yet.
   void Post(base::OnceCallback<void(FlowRunner*)> task);
+  bool IsSeen() const;
+  // With a `link`, a button opens it. Otherwise one shows the Flow page, if
+  // `has_button`.
   void Notify(const std::string& id,
               const std::string& title,
-              const std::string& message);
+              const std::string& message,
+              bool has_button = false,
+              const GURL& link = GURL());
 
   bool started_ = false;
+  bool has_news_ = false;
   base::DictValue state_;
   FlowAccount account_{this};
   base::ObserverList<Observer> observers_;

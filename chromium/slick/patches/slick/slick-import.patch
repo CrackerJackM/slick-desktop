@@ -1,0 +1,207 @@
+--- a/chrome/app/settings_strings.grdp
++++ b/chrome/app/settings_strings.grdp
+@@ -4184,7 +4184,13 @@
+     <if expr="not is_chromeos">
+       <!-- Import Settings Dialog -->
+       <message name="IDS_SETTINGS_IMPORT_SETTINGS_TITLE" desc="Dialog title for import dialog.">
+-        Import bookmarks and settings
++        Import from another browser
++      </message>
++      <message name="IDS_SETTINGS_SLICK_IMPORT_DESCRIPTION" desc="Under the row that opens the import dialog.">
++        Bring over bookmarks, history and extensions
++      </message>
++      <message name="IDS_SETTINGS_SLICK_IMPORT_PASSWORDS" desc="Explains in the import dialog how to bring passwords along.">
++        Passwords move separately: export them to a file in the other browser, then import that file in Passwords.
+       </message>
+       <message name="IDS_SETTINGS_IMPORT_FROM_LABEL" desc="Label before profile select combo box">
+         From:
+--- a/chrome/browser/importer/importer_list.cc
++++ b/chrome/browser/importer/importer_list.cc
+@@ -6,6 +6,11 @@
+ 
+ #include <stdint.h>
+ 
++#include <algorithm>
++#include <functional>
++#include <vector>
++
++#include "base/files/file_util.h"
+ #include "base/functional/bind.h"
+ #include "base/task/task_traits.h"
+ #include "base/task/thread_pool.h"
+@@ -80,8 +85,11 @@ void DetectSafariProfiles(
+                                                 base::BlockingType::MAY_BLOCK);
+ 
+   uint16_t items = user_data_importer::NONE;
++  // Slick: without Full Disk Access macOS hides Safari's files, which looks the
++  // same as no Safari. Every Mac has Safari, so offer it anyway; picking it then
++  // explains how to give access.
+   if (!SafariImporterCanImport(base::apple::GetUserLibraryPath(), &items)) {
+-    return;
++    items = user_data_importer::FAVORITES;
+   }
+ 
+   user_data_importer::SourceProfile safari;
+@@ -259,6 +267,25 @@ std::vector<user_data_importer::SourceProfile> DetectSourceProfilesWorker(
+                                     | user_data_importer::AUTOFILL_FORM_DATA);
+   }
+ 
++#if BUILDFLAG(IS_WIN)
++  // Slick: Internet Explorer is listed on every Windows PC, used or not.
++  std::erase_if(profiles, [](const auto& profile) {
++    return profile.importer_type == user_data_importer::TYPE_IE;
++  });
++#endif
++  // Slick: Firefox comes first if it is the default browser, then the browsers
++  // with the most to bring over. The bookmarks file stays last: the dialog relies on
++  // that.
++  std::ranges::stable_sort(profiles, std::ranges::greater(), [](const auto& p) {
++    const uint16_t has = p.services_supported;
++    return p.importer_type == user_data_importer::TYPE_BOOKMARKS_FILE ? -1
++           : (p.importer_type == user_data_importer::TYPE_FIREFOX &&
++              shell_integration::IsFirefoxDefaultBrowser())
++               ? 9
++               : !!(has & user_data_importer::HISTORY) +
++                     !!(has & user_data_importer::FAVORITES);
++  });
++
+   return profiles;
+ }
+ 
+--- a/chrome/browser/resources/settings/people_page/import_data_dialog.css
++++ b/chrome/browser/resources/settings/people_page/import_data_dialog.css
+@@ -27,6 +27,16 @@
+   width: 100%;
+ }
+ 
++#browserSelect {
++  display: block;
++  max-height: 264px;
++  overflow-y: auto;
++}
++
++#slickImportPasswords {
++  color: var(--cr-secondary-text-color);
++}
++
+ /* Prevent focus-outline to be chopped by the bottom of dialog body. */
+ .md-select {
+   margin-top: 2px;
+--- a/chrome/browser/resources/settings/people_page/import_data_dialog.html.ts
++++ b/chrome/browser/resources/settings/people_page/import_data_dialog.html.ts
+@@ -23,15 +23,17 @@ export function getHtml(this: SettingsImportDataDialogElement) {
+     </div>
+ 
+     <div ?hidden="${this.hasImportStatus_(ImportDataStatus.SUCCEEDED)}">
+-      <select id="browserSelect" class="md-select"
+-          aria-label="$i18n{importFromLabel}"
+-          @change="${this.onBrowserProfileSelectionChange_}">
++      <cr-radio-group id="browserSelect" aria-label="$i18n{importFromLabel}"
++          selected="${this.selected_.index}"
++          ?disabled="${this.hasImportStatus_(ImportDataStatus.IN_PROGRESS)}"
++          @selected-changed="${this.onBrowserProfileSelectionChange_}">
+         ${this.browserProfiles_.map(item => html`
+-          <option value="${item.index}">
+-            ${this.getProfileDisplayName_(item.name, item.profileName)}
+-          </option>
++          <cr-radio-button name="${item.index}"
++              label="${this.getProfileDisplayName_(
++                  item.name, item.profileName)}">
++          </cr-radio-button>
+         `)}
+-      </select>
++      </cr-radio-group>
+       <div class="description">$i18n{importDescription}</div>
+ 
+       <!--
+@@ -73,6 +75,10 @@ export function getHtml(this: SettingsImportDataDialogElement) {
+             label="$i18n{importExtensions}" no-set-pref>
+         </settings-checkbox>
+       </div>
++      <div class="description" id="slickImportPasswords"
++          ?hidden="${this.isImportFromFileSelected_()}">
++        $i18n{slickImportPasswords}
++      </div>
+     </div>
+   </div>
+   <div slot="button-container">
+--- a/chrome/browser/resources/settings/people_page/import_data_dialog.ts
++++ b/chrome/browser/resources/settings/people_page/import_data_dialog.ts
+@@ -6,6 +6,8 @@
+  * @fileoverview 'settings-import-data-dialog' is a component for importing
+  * bookmarks and other data from other sources.
+  */
++import 'chrome://resources/cr_elements/cr_radio_button/cr_radio_button.js';
++import 'chrome://resources/cr_elements/cr_radio_group/cr_radio_group.js';
+ import 'chrome://resources/cr_elements/cr_button/cr_button.js';
+ import 'chrome://resources/cr_elements/cr_dialog/cr_dialog.js';
+ import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
+@@ -18,6 +20,7 @@ import {PrefService} from '/shared/settings/prefs2/pref_service.js';
+ import {PrefServiceObserverMixinLit} from '/shared/settings/prefs2/pref_service_observer_mixin_lit.js';
+ import type {CrButtonElement} from 'chrome://resources/cr_elements/cr_button/cr_button.js';
+ import type {CrDialogElement} from 'chrome://resources/cr_elements/cr_dialog/cr_dialog.js';
++import type {CrRadioGroupElement} from 'chrome://resources/cr_elements/cr_radio_group/cr_radio_group.js';
+ import {I18nMixinLit} from 'chrome://resources/cr_elements/i18n_mixin_lit.js';
+ import {WebUiListenerMixinLit} from 'chrome://resources/cr_elements/web_ui_listener_mixin_lit.js';
+ import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+@@ -30,7 +33,7 @@ import {getHtml} from './import_data_dialog.html.js';
+ 
+ export interface SettingsImportDataDialogElement {
+   $: {
+-    browserSelect: HTMLSelectElement,
++    browserSelect: CrRadioGroupElement,
+     cancel: CrButtonElement,
+     dialog: CrDialogElement,
+     done: CrButtonElement,
+@@ -161,7 +164,7 @@ export class SettingsImportDataDialogElement extends
+     return this.importStatus_ === status;
+   }
+ 
+-  private isImportFromFileSelected_(): boolean {
++  protected isImportFromFileSelected_(): boolean {
+     // The last entry in |browserProfiles_| always refers to dummy profile for
+     // importing from a bookmarks file.
+     return this.selected_.index === this.browserProfiles_.length - 1;
+@@ -172,8 +175,10 @@ export class SettingsImportDataDialogElement extends
+         this.isImportFromFileSelected_() ? 'importChooseFile' : 'importCommit');
+   }
+ 
+-  protected onBrowserProfileSelectionChange_() {
+-    this.selected_ = this.browserProfiles_[this.$.browserSelect.selectedIndex];
++  protected onBrowserProfileSelectionChange_(e: CustomEvent<{value: string}>) {
++    this.selected_ =
++        this.browserProfiles_.find(b => `${b.index}` === e.detail.value) ||
++        this.selected_;
+   }
+ 
+   protected onActionButtonClick_() {
+@@ -185,7 +190,7 @@ export class SettingsImportDataDialogElement extends
+       checkboxes.forEach(checkbox => {
+         types[checkbox.pref!.key] = checkbox.checked && !checkbox.hidden;
+       });
+-      this.browserProxy_.importData(this.$.browserSelect.selectedIndex, types);
++      this.browserProxy_.importData(this.selected_.index, types);
+     }
+     checkboxes.forEach(checkbox => checkbox.sendPrefChange());
+   }
+--- a/chrome/browser/resources/settings/people_page/people_page.html.ts
++++ b/chrome/browser/resources/settings/people_page/people_page.html.ts
+@@ -62,6 +62,7 @@ export function getHtml(this: SettingsPeoplePageElement) {
+ 
+ <if expr="not is_chromeos">
+     <cr-link-row id="importDataDialogTrigger" label="$i18n{importTitle}"
++        sub-label="$i18n{slickImportDescription}"
+         @click="${this.onImportDataClick_}">
+     </cr-link-row>
+ </if>
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -1346,6 +1346,8 @@ void AddResetStrings(content::WebUIDataSource* html_source, Profile* profile) {
+ void AddImportDataStrings(content::WebUIDataSource* html_source) {
+   static constexpr webui::LocalizedString kLocalizedStrings[] = {
+       {"importTitle", IDS_SETTINGS_IMPORT_SETTINGS_TITLE},
++      {"slickImportDescription", IDS_SETTINGS_SLICK_IMPORT_DESCRIPTION},
++      {"slickImportPasswords", IDS_SETTINGS_SLICK_IMPORT_PASSWORDS},
+       {"importFromLabel", IDS_SETTINGS_IMPORT_FROM_LABEL},
+       {"importDescription", IDS_SETTINGS_IMPORT_ITEMS_LABEL},
+       {"importLoading", IDS_SETTINGS_IMPORT_LOADING_PROFILES},
