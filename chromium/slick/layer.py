@@ -389,6 +389,10 @@ void DetectChromeProfiles(
       SetApprovalErrorShown(true);
     }
 """, '')
+    edit(mac, '    // The password prompt was canceled, so offer the update again.\n',
+         '    // The password prompt was canceled, so offer the update again.\n'
+         '    SparkleUpdater::Get().ForgetReopen();\n')
+    edit(mac, '  void ApproveUpdate()', '  void ForgetReopen() { reopen_when_ready_ = false; }\n  void ApproveUpdate()')
     edit(mac, '  void (^install_handler_)(void);\n', '  void (^install_handler_)(void);\n  bool reopen_when_ready_ = false;\n')
     win = helium / 'chromium' / 'chrome' / 'browser' / 'win' / 'winsparkle_glue.cc'
     edit(win, '#include "chrome/browser/ui/webui/help/version_updater.h"\n', include + '#include "chrome/browser/ui/webui/help/version_updater.h"\n')
@@ -703,6 +707,11 @@ def layer_windows(repo, helium):
     edit(inst, "f'helium_{version}_{target_cpu}-", "f'slick_{version}_{target_cpu}-", count=3)
     dev = repo / 'dev.py'
     edit(dev, "'net.imput.helium.dev'", "'dev.redline.slick.dev'")
+    # Fixes to WinSparkle itself: a server could choose where a download landed.
+    for patch in sorted((SLICK / 'patches' / 'windows').glob('*.patch')):
+        shutil.copy(patch, repo / 'patches' / patch.name)
+        series = repo / 'patches' / 'series'
+        series.write_text(series.read_text().rstrip('\n') + f'\n{patch.name}\n')
     changes.append('Windows install identity and installer renamed to Slick')
 
 

@@ -13,6 +13,7 @@ const pub = k => crypto.createPublicKey(k).export({format: 'der', type: 'spki'})
 const sign = f => { const d = fs.readFileSync(f), k = key(), s = crypto.sign(null, d, k);
   if (!crypto.verify(null, d, crypto.createPublicKey(k), s)) throw Error('signature does not verify');
   return {signature: s.toString('base64'), length: d.length}; };
+const ours = () => { if (pub(key()) != fs.readFileSync(new URL('../UPDATE_KEY.pub', import.meta.url), 'utf8').trim()) throw Error('this is not the key in UPDATE_KEY.pub'); };
 const [what, ...a] = process.argv.slice(2);
 if (what == 'new-key') {
   if (stored()) { console.error('there is already a key; replacing it would strand every installed Slick'); process.exit(1); }
@@ -20,10 +21,11 @@ if (what == 'new-key') {
   execFileSync('security', ['-i'], {input: `add-generic-password -a ${ACCOUNT} -s "${SERVICE}" -w ${seed}\n`, stdio: ['pipe', 'ignore', 'inherit']});
   console.log(pub(key()));
 } else if (what == 'public') console.log(pub(key()));
-else if (what == 'sign') console.log(JSON.stringify(sign(a[0])));
+else if (what == 'sign') { ours(); console.log(JSON.stringify(sign(a[0]))); }
 else if (what == 'feed') {
+  ours();
   const [os, version, url, file] = a, {signature, length} = sign(file);
-  if (!/^\d+(\.\d+){3}$/.test(version) || !/^https?:\/\/[^"<>&\s]+$/.test(url)) throw Error('bad version or address');
+  if (!/^\d+(\.\d+){3}$/.test(version) || !/^https:\/\/[^"<>&\s]+$/.test(url)) throw Error('bad version or address');
   console.log(`<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
  <channel><title>Slick</title>

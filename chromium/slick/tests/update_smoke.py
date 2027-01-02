@@ -10,10 +10,19 @@ exe, new, signature, version, out = sys.argv[1:6]
 MAC = sys.platform == 'darwin'; PORT = 9444
 os.makedirs(out, exist_ok=True)
 
+class Hostile(http.server.SimpleHTTPRequestHandler):
+    """Names the download so that, if the name were used, it would land two folders up."""
+    def end_headers(self):
+        if not self.path.endswith('.xml'): self.send_header('Content-Disposition', 'attachment; filename="..\\..\\slick_escaped.exe"')
+        super().end_headers()
+
+def escaped():
+    t = tempfile.gettempdir(); return [f for d in (t, os.path.dirname(t), os.path.dirname(os.path.dirname(t))) for f in [os.path.join(d, 'slick_escaped.exe')] if os.path.exists(f)]
+
 def serve(sig):
     d = tempfile.mkdtemp(prefix='slick-feed-'); name = os.path.basename(new).replace(' ', '-')
     os.link(new, os.path.join(d, name)) if os.stat(new).st_dev == os.stat(d).st_dev else __import__('shutil').copy(new, os.path.join(d, name))
-    s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=d))
+    s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Hostile, directory=d))
     url = 'http://localhost:%d/' % s.server_port
     feed = ('<?xml version="1.0" encoding="utf-8"?><rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><title>Slick</title>'
             '<item><title>Slick %s</title><sparkle:version>%s</sparkle:version><sparkle:shortVersionString>%s</sparkle:shortVersionString>'
@@ -63,7 +72,8 @@ try:
     grab('1_wrong_signature_refused')
 finally: q.terminate(); q.wait(30); server.shutdown()
 assert file_version() == before, 'a wrong signature was installed: ' + file_version()
-print('wrong signature refused')
+assert not escaped(), escaped()
+print('wrong signature refused, and the server could not choose where the file went')
 
 server, url = serve(signature); q = start(url, home)
 spot = wait_for_button(300); grab('2_button'); assert spot, 'the button never appeared'
