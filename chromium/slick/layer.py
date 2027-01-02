@@ -237,6 +237,48 @@ def layer_helium(helium):
     listing.write_text(lines)
     changes.append(f'added {len(art)} Slick art files')
 
+    # 3d. Import. Opera keeps its one profile in "Default" without listing it, and Opera GX was missing.
+    edit(helium / 'chromium' / 'chrome' / 'browser' / 'importer' / 'chrome_importer_list.cc',
+         """      GetOperaUserDataFolder(), kOperaBrowser, user_data_importer::TYPE_OPERA);
+""", """      GetOperaUserDataFolder(), kOperaBrowser, user_data_importer::TYPE_OPERA);
+  const base::FilePath opera_gx =
+      GetOperaUserDataFolder().DirName().Append(kOperaGxFolder);
+  AddChromeToProfiles(profiles, OperaProfiles(opera_gx), opera_gx, "Opera GX",
+                      user_data_importer::TYPE_OPERA);
+""")
+    edit(helium / 'chromium' / 'chrome' / 'browser' / 'importer' / 'chrome_importer_list.cc',
+         """      GetChromeSourceProfiles(GetOperaUserDataFolder().Append(
+          base::FilePath::StringType(FILE_PATH_LITERAL("Local State")))),
+""", """      OperaProfiles(GetOperaUserDataFolder()),
+""")
+    edit(helium / 'chromium' / 'chrome' / 'browser' / 'importer' / 'chrome_importer_list.cc',
+         """void DetectChromeProfiles(
+""", """#if BUILDFLAG(IS_WIN)
+constexpr base::FilePath::CharType kOperaGxFolder[] =
+    FILE_PATH_LITERAL("Opera GX Stable");
+#else
+constexpr base::FilePath::CharType kOperaGxFolder[] =
+    FILE_PATH_LITERAL("com.operasoftware.OperaGX");
+#endif
+
+base::ListValue OperaProfiles(const base::FilePath& folder) {
+  base::ListValue found = GetChromeSourceProfiles(
+      folder.Append(FILE_PATH_LITERAL("Local State")));
+  // An empty id means none were listed.
+  if (found.size() == 1 && found[0].GetDict().FindString("id")->empty()) {
+    base::DictValue& only = found[0].GetDict();
+    only.Set("name", "");
+    if (base::DirectoryExists(folder.Append(FILE_PATH_LITERAL("Default")))) {
+      only.Set("id", "Default");
+    }
+  }
+  return found;
+}
+
+void DetectChromeProfiles(
+""")
+    changes.append('import finds Opera and Opera GX')
+
     # 3c. Ad lists. Helium only updates them through its own servers, and only for people who agreed to
     # that, so in Slick they would stay as old as the build. slick-ad-lists.patch turns uBlock Origin's own
     # updates back on; here its Helium replacement and that one's switch in settings go away.

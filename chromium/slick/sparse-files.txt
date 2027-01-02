@@ -81,3 +81,8 @@ chrome/browser/resources/password_manager/settings_section.html
 components/password_manager/core/browser/ui/saved_passwords_presenter.cc
 chrome/browser/ui/views/tabs/tab/tab_icon.cc
 chrome/browser/ui/views/tabs/tab/tab_icon.h
+chrome/browser/importer/importer_list.cc
+chrome/browser/resources/settings/people_page/import_data_dialog.css
+chrome/browser/resources/settings/people_page/import_data_dialog.html.ts
+chrome/browser/resources/settings/people_page/import_data_dialog.ts
+chrome/browser/resources/settings/people_page/people_page.html.ts

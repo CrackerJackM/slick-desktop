@@ -294,6 +294,34 @@ def _():
     assert heights[0] < heights[1] < heights[2], heights
     return heights
 
+@step('17_import')
+def _():
+    home = tempfile.mkdtemp(prefix='slick-home-'); data = tempfile.mkdtemp(prefix='slick-import-')
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'made_up_browsers.py'), home], check=True)
+    q = subprocess.Popen([exe, '--remote-debugging-port=9336', '--user-data-dir=' + data, '--use-mock-keychain', '--window-size=1200,900',
+                          '--window-position=0,0', '--no-first-run', '--no-default-browser-check'],
+                         env={**os.environ, **({'CFFIXED_USER_HOME': home, 'HOME': home} if MAC else {})})
+    try:
+        time.sleep(10)
+        with sync_playwright() as p:
+            b = p.chromium.connect_over_cdp('http://127.0.0.1:9336')
+            pg = b.contexts[0].new_page(); pg.emulate_media(color_scheme='null')
+            pg.goto('chrome://settings/importData'); time.sleep(4); shot('17_import_choices')
+            names = pg.locator('#browserSelect cr-radio-button').evaluate_all('l => l.map(r => r.label)')
+            print('import offers', names)
+            for want in ('Google Chrome - Made up', 'Brave - Person 1', 'Microsoft Edge', 'Opera', 'Opera GX', 'Vivaldi', 'Firefox') + (('Safari',) if MAC else ()):
+                assert any(n == want or (want in n and 'Opera' not in want) for n in names), '%s is not offered: %s' % (want, names)
+            assert not any('Explorer' in n for n in names), names
+            pg.locator('#browserSelect cr-radio-button').nth(names.index('Opera GX')).click(); time.sleep(1)
+            pg.locator('settings-import-data-dialog #import').click()
+            pg.locator('settings-import-data-dialog #done').wait_for(state='visible', timeout=30000); shot('17_imported')
+            pg.goto('chrome://bookmarks/'); time.sleep(8)
+            tree = pg.evaluate("() => new Promise(r => chrome.bookmarks.getTree(t => r(JSON.stringify(t))))"); b.close()
+        assert 'OperaGX Default bookmark' in tree or 'Opera GX Stable Default bookmark' in tree, tree[:600]
+        return names
+    finally:
+        q.terminate(); q.wait(30)
+
 json.dump(results, open(os.path.join(out, 'results.json'), 'w'), indent=1)
 print(json.dumps(results, indent=1))
 print('still running:', proc.poll() is None)
