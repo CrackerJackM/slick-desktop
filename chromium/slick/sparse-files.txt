@@ -79,3 +79,5 @@ chrome/browser/ui/views/passwords/password_bubble_view_base.cc
 chrome/browser/resources/password_manager/checkup_section.html
 chrome/browser/resources/password_manager/settings_section.html
 components/password_manager/core/browser/ui/saved_passwords_presenter.cc
+chrome/browser/ui/views/tabs/tab/tab_icon.cc
+chrome/browser/ui/views/tabs/tab/tab_icon.h

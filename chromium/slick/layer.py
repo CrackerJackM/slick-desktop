@@ -220,6 +220,8 @@ def layer_helium(helium):
         'no_downloads.png': ['chrome/browser/resources/downloads/images/slick_no_downloads.png'],
         'error_cone_100.png': ['components/resources/default_100_percent/neterror/error_network_generic.png'],
         'error_cone_200.png': ['components/resources/default_200_percent/neterror/error_network_generic.png'],
+        'favicon_ntp_16.png': ['chrome/app/theme/default_100_percent/common/favicon_ntp.png'],
+        'favicon_ntp_32.png': ['chrome/app/theme/default_200_percent/common/favicon_ntp.png'],
         **{f'background_{n}.jpg': [f'chrome/browser/resources/new_tab_page/slick_background_{n}.jpg'] for n in (1, 2, 3, 4)},
     }
     art_dir = helium / 'resources' / 'slick_art'

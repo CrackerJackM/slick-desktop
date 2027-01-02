@@ -73,10 +73,21 @@ with sync_playwright() as p:
     @step('03_settings_appearance')
     def _():
         pg = tab('chrome://settings/appearance')
-        for k in ('slick.ntp_background', 'webkit.webprefs.force_dark_mode_enabled', 'slick.memory_limit_mb'):
+        for k in ('slick.ntp_background', 'webkit.webprefs.force_dark_mode_enabled', 'slick.memory_limit_mb', 'slick.tab_size'):
             got = pg.evaluate("k => new Promise(r => chrome.settingsPrivate.getPref(k, x => r(x && x.value)))", k)
             print(k, got)
             assert got is not None, k + ' is missing'
+
+    @step('03b_tab_size_choice')
+    def _():
+        pg = tab('chrome://settings/appearance', 2)
+        pg.locator('#slickTabSize').scroll_into_view_if_needed()
+        assert not pg.locator('#slickTabSizeRestart').is_visible()
+        assert set_pref(pg, 'slick.tab_size', 2); time.sleep(1)
+        assert pg.locator('#slickTabSizeRestart').is_visible(), 'no Restart button'
+        shot('03b_restart_offered')
+        assert set_pref(pg, 'slick.tab_size', 1); time.sleep(1)
+        assert not pg.locator('#slickTabSizeRestart').is_visible()
 
     @step('04_backgrounds')
     def _():
@@ -258,6 +269,30 @@ def _():
     after = use()
     assert after['processes'] < before['processes'], '%s -> %s' % (before, after)
     return {'before': before, 'after': after}
+
+@step('16_tab_sizes_and_wheel')
+def _():
+    # The size is read at startup, so each one gets its own browser. Two of them also get their own Wrap.
+    heights = []
+    for size, color in ((0, None), (1, 0xFF1A73E8 - 2**32), (2, 0xFF2E8B57 - 2**32)):
+        home = tempfile.mkdtemp(prefix='slick-tabs-'); os.mkdir(os.path.join(home, 'Default'))
+        json.dump({'slick': {'tab_size': size}}, open(os.path.join(home, 'Local State'), 'w'))
+        if color:
+            json.dump({'browser': {'theme': {'user_color2': color, 'color_variant2': 1}},
+                       'extensions': {'theme': {'id': 'user_color_theme_id'}}}, open(os.path.join(home, 'Default', 'Preferences'), 'w'))
+        q = subprocess.Popen([exe, '--remote-debugging-port=9335', '--user-data-dir=' + home, '--window-size=1200,800', '--window-position=0,0',
+                              '--no-first-run', '--no-default-browser-check', 'chrome://newtab', 'chrome://newtab', 'https://example.com'])
+        try:
+            time.sleep(12)
+            with sync_playwright() as p:
+                b = p.chromium.connect_over_cdp('http://127.0.0.1:9335')
+                pg = next(x for x in b.contexts[0].pages if 'example.com' in x.url)
+                heights.append(pg.evaluate('outerHeight - innerHeight')); b.close()
+            shot('16_tabs_%d' % size)
+        finally:
+            q.terminate(); q.wait(30)
+    assert heights[0] < heights[1] < heights[2], heights
+    return heights
 
 json.dump(results, open(os.path.join(out, 'results.json'), 'w'), indent=1)
 print(json.dumps(results, indent=1))
